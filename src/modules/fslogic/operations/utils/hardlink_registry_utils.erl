@@ -59,7 +59,7 @@ deregister(FileCtx) ->
     {ok, ReferencesPresence} = apply_depending_on_stats_status(
         ReferencedFileCtx,
         fun() ->
-            dir_size_stats:on_link_deregister(FileCtx),
+            dir_size_stats:on_local_file_delete(FileCtx),
             file_meta_hardlinks:deregister(FileUuid, LinkUuid)
         end,
         fun() ->

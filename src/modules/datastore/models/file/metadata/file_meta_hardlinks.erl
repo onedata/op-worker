@@ -169,11 +169,10 @@ update_stats_on_merge(
     IsDeleted = file_meta:is_deleted(NewDoc) andalso not file_meta:is_deleted(OldDoc),
     case ChangedMutatorReferences of
         OldMutatorReferences when IsDeleted ->
-            dir_size_stats:handle_references_list_changes(file_id:pack_guid(Uuid, SpaceId), [], [Uuid], [Uuid]);
+            dir_size_stats:handle_references_list_changes(file_id:pack_guid(Uuid, SpaceId), [], [Uuid]);
         OldMutatorReferences ->
             ok;
         _ ->
-            {ok, OldRefsList} = list_references(OldDoc),
             RemovedReferences = case IsDeleted of
                 true -> [Uuid] ++ OldMutatorReferences -- ChangedMutatorReferences;
                 false -> OldMutatorReferences -- ChangedMutatorReferences
@@ -181,8 +180,7 @@ update_stats_on_merge(
             dir_size_stats:handle_references_list_changes(
                 file_id:pack_guid(Uuid, SpaceId),
                 ChangedMutatorReferences -- OldMutatorReferences,
-                RemovedReferences,
-                OldRefsList
+                RemovedReferences
             )
     end.
 

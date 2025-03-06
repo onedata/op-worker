@@ -1852,7 +1852,9 @@ init_per_testcase(Case, Config) when
     dir_stats_collector_test_base:init_and_enable_for_new_space(init_per_testcase(
         ?DEFAULT_CASE(Case), Config
     ));
-init_per_testcase(dir_stats_collector_hardlinks_test = Case, Config) ->
+init_per_testcase(Case, Config) when
+    Case =:= dir_stats_collector_hardlinks_test
+->
     Workers = ?config(op_worker_nodes, Config),
     ok = test_utils:set_env(Workers, op_worker, dir_stats_collector_race_preventing_time, 1000),
     dir_stats_collector_test_base:init_and_enable_for_new_space(init_per_testcase(
@@ -1948,7 +1950,9 @@ end_per_testcase(Case, Config) when
 ->
     dir_stats_collector_test_base:teardown(Config),
     end_per_testcase(?DEFAULT_CASE(Case), Config);
-end_per_testcase(dir_stats_collector_hardlinks_test = Case, Config) ->
+end_per_testcase(Case, Config) when
+    Case =:= dir_stats_collector_hardlinks_test
+->
     Workers = ?config(op_worker_nodes, Config),
     ok = test_utils:set_env(Workers, op_worker, dir_stats_collector_race_preventing_time, 30000),
     dir_stats_collector_test_base:teardown(Config),

@@ -159,7 +159,9 @@ end_per_suite(Config) ->
 
 init_per_testcase(basic_test, Config) ->
     dir_stats_collector_test_base:init_and_enable_for_new_space(setup_users_and_spaces(Config));
-init_per_testcase(hardlinks_test, Config) ->
+init_per_testcase(Case, Config) when
+    Case =:= hardlinks_test
+->
     Workers = ?config(op_worker_nodes, Config),
     ok = test_utils:set_env(Workers, op_worker, dir_stats_collector_race_preventing_time, 1000),
     dir_stats_collector_test_base:init_and_enable_for_new_space(setup_users_and_spaces(Config));
@@ -167,7 +169,9 @@ init_per_testcase(_Case, Config) ->
     dir_stats_collector_test_base:init(setup_users_and_spaces(Config)).
 
 
-end_per_testcase(hardlinks_test, Config) ->
+end_per_testcase(Case, Config) when
+    Case =:= hardlinks_test
+->
     Workers = ?config(op_worker_nodes, Config),
     ok = test_utils:set_env(Workers, op_worker, dir_stats_collector_race_preventing_time, 30000),
     dir_stats_collector_test_base:teardown(Config),

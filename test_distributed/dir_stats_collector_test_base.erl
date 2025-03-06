@@ -140,62 +140,54 @@ basic_test(Config) ->
 
 
 hardlinks_test(Config) ->
-    hardlinks_test(Config, op_worker_nodes, op_worker_nodes, undefined).
+    [Worker | _] = ?config(op_worker_nodes, Config),
+    hardlinks_basic_test_base(Config, Worker, Worker, [op_worker_nodes]),
+    hardlinks_advanced_test_base(Config, Worker, Worker, [op_worker_nodes], [op_worker_nodes]),
+    hardlinks_open_close_test_base(Config, Worker, Worker, [op_worker_nodes]),
+    hardlinks_close_right_after_deletion_test_base(Config, Worker, Worker, [op_worker_nodes]),
+    hardlinks_chain_test_base(Config, Worker, Worker, [op_worker_nodes]).
 
 
 multiprovider_hardlinks_test(Config) ->
     ct:print("Write on creator test"),
-    hardlinks_test(Config, ?PROVIDER_CREATING_FILES_NODES_SELECTOR, ?PROVIDER_CREATING_FILES_NODES_SELECTOR,
-        ?PROVIDER_DELETING_FILES_NODES_SELECTOR),
+    [NodeP1 | _] = ?config(?PROVIDER_CREATING_FILES_NODES_SELECTOR, Config),
+    [NodeP2 | _] = ?config(?PROVIDER_DELETING_FILES_NODES_SELECTOR, Config),
+    EmptyP1CheckSelectors = [{empty_provider, ?PROVIDER_CREATING_FILES_NODES_SELECTOR}, ?PROVIDER_DELETING_FILES_NODES_SELECTOR],
+    EmptyP2CheckSelectors = [?PROVIDER_CREATING_FILES_NODES_SELECTOR, {empty_provider, ?PROVIDER_DELETING_FILES_NODES_SELECTOR}],
+
+    hardlinks_basic_test_base(Config, NodeP1, NodeP1, EmptyP2CheckSelectors),
+    hardlinks_advanced_test_base(Config, NodeP1, NodeP1, EmptyP2CheckSelectors, EmptyP2CheckSelectors),
+    hardlinks_open_close_test_base(Config, NodeP1, NodeP1, EmptyP2CheckSelectors),
+    hardlinks_close_right_after_deletion_test_base(Config, NodeP1, NodeP1, EmptyP2CheckSelectors),
+
     ct:print("Write on remote node test"),
-    hardlinks_test(Config, ?PROVIDER_DELETING_FILES_NODES_SELECTOR, ?PROVIDER_CREATING_FILES_NODES_SELECTOR,
-        ?PROVIDER_DELETING_FILES_NODES_SELECTOR).
+    hardlinks_basic_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
+    hardlinks_advanced_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors, EmptyP2CheckSelectors),
+    hardlinks_open_close_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
+    hardlinks_close_right_after_deletion_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
+
+    % no need to duplicate this test as it is symmetrical
+    hardlinks_chain_test_base(Config, NodeP1, NodeP2, EmptyP2CheckSelectors).
 
 
-hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelector) ->
-    [Worker | _] = ?config(WriteNodesSelector, Config),
-    [Creator | _] = ?config(CreatorSelector, Config),
+hardlinks_basic_test_base(Config, Creator, Worker, CheckSelectors) ->
     SessId = lfm_test_utils:get_user1_session_id(Config, Worker),
-    CreatorSessId = lfm_test_utils:get_user1_session_id(Config, Creator),
-    SpaceName = lfm_test_utils:get_user1_first_space_name(Config),
-    {CheckSelectors, OverriddenFileCheckSelectors} = case StatsCheckNodesSelector of
-        undefined ->
-            {[WriteNodesSelector], [WriteNodesSelector]}; % Check only on node that writes
-        % Check both writer and node chosen for verification
-        CreatorSelector ->
-            {
-                [{empty_provider, WriteNodesSelector}, StatsCheckNodesSelector],
-                [WriteNodesSelector, {empty_provider, StatsCheckNodesSelector}]
-            };
-        _ ->
-            {
-                [WriteNodesSelector, {empty_provider, StatsCheckNodesSelector}],
-                [WriteNodesSelector, {empty_provider, StatsCheckNodesSelector}]
-            }
-    end,
     [OpenedFileCheckSelector | _] = CheckSelectors,
-    [OverriddenOpenedFileCheckSelector | _] = OverriddenFileCheckSelectors,
 
-    % Setup dirs, files and links
-    [Dir1Guid, Dir2Guid] = DirGuids = lists:map(fun(_) ->
-        {ok, DirGuid} = ?assertMatch({ok, _},
-            lfm_proxy:mkdir(Creator, CreatorSessId, filename:join(["/", SpaceName, generator:gen_name()]))),
-        DirGuid
-    end, lists:seq(1,2)),
+    #{
+        parent_guid := Dir1Guid,
+        file_guids := [File1Guid, File2Guid, File3Guid, File4Guid] = FileGuids,
+        file_size := FileSize
+    } = create_regular_files(Config, Creator, 4),
 
-    FileContent = <<"1234567890">>,
-    FileSize = byte_size(FileContent),
-    [File1Guid, File2Guid, File3Guid, File4Guid] = FileGuids = lists:map(fun(_) ->
-        file_ops_test_utils:create_file(Creator, CreatorSessId, Dir1Guid, generator:gen_name(), FileContent)
-    end, lists:seq(1,4)),
+    #{parent_guid := Dir2Guid, hardlink_guids := [Link1Guid, Link2Guid, Link3Guid, Link4Guid]} =
+        create_hardlinks_to_files(Config, Creator, FileGuids),
 
-    [Link1Guid, Link2Guid, Link3Guid, Link4Guid] = lists:map(fun(FileGuid) ->
-        {ok, #file_attr{guid = LinkGuid}} = ?assertMatch({ok, _},
-            lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(FileGuid), ?FILE_REF(Dir2Guid), generator:gen_name())),
-        LinkGuid
-    end, FileGuids),
+    DirGuids = [Dir1Guid, Dir2Guid],
 
-    % Check operations on links - list of tuples describe {INodesExpectedCount, LinksExpectedCount} for each dir
+    % * deletion of file hardlinks
+
+    % list of tuples describe {INodesExpectedCount, LinksExpectedCount} for each dir
     verify_hardlinks(Config, CheckSelectors, DirGuids, [{4, 4}, {0, 4}], FileSize),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link1Guid))),
     verify_hardlinks(Config, CheckSelectors, DirGuids, [{4, 4}, {0, 3}], FileSize),
@@ -206,6 +198,7 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link2Guid))),
     verify_hardlinks(Config, CheckSelectors, DirGuids, [{2, 2}, {0, 2}], FileSize),
 
+    % * deletion of an opened file, the main hardlink first
     {ok, Handle1} = ?assertMatch({ok, _}, lfm_proxy:open(Worker, SessId, ?FILE_REF(Link3Guid), rdwr)),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File3Guid))),
     verify_hardlinks(Config, CheckSelectors, DirGuids, [{1, 1}, {1, 2}], FileSize),
@@ -214,6 +207,7 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     ?assertEqual(ok, lfm_proxy:close(Worker, Handle1)),
     verify_after_delete_of_opened_file(Config, CheckSelectors, DirGuids, [{1, 1}, {0, 1}], 0, FileSize),
 
+    % * deletion of an opened file, not the main hardlink first
     {ok, Handle2} = ?assertMatch({ok, _}, lfm_proxy:open(Worker, SessId, ?FILE_REF(Link4Guid), rdwr)),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link4Guid))),
     verify_hardlinks(Config, CheckSelectors, DirGuids, [{1, 1}, {0, 0}], FileSize),
@@ -222,34 +216,35 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     ?assertEqual(ok, lfm_proxy:close(Worker, Handle2)),
     verify_after_delete_of_opened_file(Config, CheckSelectors, DirGuids, [{0, 0}, {0, 0}], 0, FileSize),
 
-    % Create additional dirs, files and links
-    {ok, Dir3Guid} = ?assertMatch({ok, _},
-        lfm_proxy:mkdir(Creator, CreatorSessId, filename:join(["/", SpaceName, generator:gen_name()]))),
-    DirGuids2 = DirGuids ++ [Dir3Guid],
+    ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir1Guid))),
+    ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir2Guid))).
 
-    [File5Guid, File6Guid, File7Guid] = FileGuids2 = lists:map(fun(_) ->
-        file_ops_test_utils:create_file(Creator, CreatorSessId, Dir3Guid, generator:gen_name(), FileContent)
-    end, lists:seq(1,3)),
 
-    [Link5Guid, Link6Guid, Link7Guid] = lists:map(fun(FileGuid) ->
-        {ok, #file_attr{guid = LinkGuid}} = ?assertMatch({ok, _},
-            lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(FileGuid), ?FILE_REF(Dir1Guid), generator:gen_name())),
-        LinkGuid
-    end, FileGuids2),
+hardlinks_advanced_test_base(Config, Creator, Worker, CheckSelectors, OverriddenFileCheckSelectors) ->
+    SessId = lfm_test_utils:get_user1_session_id(Config, Worker),
+    [OverriddenOpenedFileCheckSelector | _] = OverriddenFileCheckSelectors,
 
-    [Link8Guid, Link9Guid, Link10Guid] = lists:map(fun(FileGuid) ->
-        {ok, #file_attr{guid = LinkGuid}} = ?assertMatch({ok, _},
-            lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(FileGuid), ?FILE_REF(Dir2Guid), generator:gen_name())),
-        LinkGuid
-    end, FileGuids2),
+    #{
+        parent_guid := Dir3Guid,
+        file_guids := [File5Guid, File6Guid, File7Guid] = FileGuids2,
+        file_size := FileSize
+    } = create_regular_files(Config, Creator, 3),
 
-    % Check additional dirs, files and links
+    #{parent_guid := Dir1Guid, hardlink_guids := [Link5Guid, Link6Guid, Link7Guid]} =
+        create_hardlinks_to_files(Config, Creator, FileGuids2),
+
+    #{parent_guid := Dir2Guid, hardlink_guids := [Link8Guid, Link9Guid, Link10Guid]} =
+        create_hardlinks_to_files(Config, Creator, FileGuids2),
+
+    DirGuids2 = [Dir1Guid, Dir2Guid, Dir3Guid],
+
+    % * deletion of file hardlinks with content modification
     verify_hardlinks(Config, CheckSelectors, DirGuids2, [{0, 3}, {0, 3}, {3, 3}], FileSize),
-    append_files(Config, WriteNodesSelector, [File5Guid, Link6Guid, Link10Guid], 0), % Override on writer node
-    FileSize2 = append_files(Config, WriteNodesSelector, [File5Guid, Link6Guid, Link10Guid], FileSize),
+    append_files(Config, Worker, [File5Guid, Link6Guid, Link10Guid], 0), % Override on writer node
+    FileSize2 = append_files(Config, Worker, [File5Guid, Link6Guid, Link10Guid], FileSize),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 3}, {0, 3}, {3, 3}], FileSize2),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File5Guid))),
-    FileSize3 = append_files(Config, WriteNodesSelector, [Link5Guid, File6Guid, Link10Guid], FileSize2),
+    FileSize3 = append_files(Config, Worker, [Link5Guid, File6Guid, Link10Guid], FileSize2),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 3}, {1, 3}, {2, 2}], FileSize3),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link8Guid))),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{1, 3}, {0, 2}, {2, 2}], FileSize3),
@@ -257,17 +252,18 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 2}, {0, 2}, {2, 2}], FileSize3),
 
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link9Guid))),
-    FileSize4 = append_files(Config, WriteNodesSelector, [Link6Guid, File7Guid], FileSize3),
+    FileSize4 = append_files(Config, Worker, [Link6Guid, File7Guid], FileSize3),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 2}, {0, 1}, {2, 2}], FileSize4),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File6Guid))),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{1, 2}, {0, 1}, {1, 1}], FileSize4),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link6Guid))),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 1}, {0, 1}, {1, 1}], FileSize4),
 
+    % * appending to an opened deleted file
     {ok, Handle3} = ?assertMatch({ok, _}, lfm_proxy:open(Worker, SessId, ?FILE_REF(File7Guid), rdwr)),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File7Guid))),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 1}, {1, 1}, {0, 0}], FileSize4),
-    FileSize5 = append_files(Config, WriteNodesSelector, [Link7Guid], FileSize4),
+    FileSize5 = append_files(Config, Worker, [Link7Guid], FileSize4),
     ?assertMatch({ok, _}, lfm_proxy:write(Worker, Handle3, FileSize5, <<"xyz">>)),
     FileSize6 = FileSize5 + 3,
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link7Guid))),
@@ -280,19 +276,16 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     ?assertEqual(ok, lfm_proxy:close(Worker, Handle3)),
     verify_after_delete_of_opened_file(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 0}, {0, 0}, {0, 0}], 0, FileSize7),
 
-    % Test rename on hardlinks
-    {ok, Dir4Guid} = ?assertMatch({ok, _},
-        lfm_proxy:mkdir(Creator, CreatorSessId, filename:join(["/", SpaceName, generator:gen_name()]))),
+    % * rename on hardlinks
+    #{parent_guid := Dir4Guid, file_guids := [File8Guid]} = create_regular_files(Config, Creator, 1),
     DirGuids3 = DirGuids2 ++ [Dir4Guid],
-    File8Guid = file_ops_test_utils:create_file(Creator, CreatorSessId, Dir4Guid, generator:gen_name(), FileContent),
-    {ok, #file_attr{guid = Link11Guid}} = ?assertMatch({ok, _},
-        lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(File8Guid), ?FILE_REF(Dir3Guid), generator:gen_name())),
+    Link11Guid = create_hardlink_in_dir(Config, Creator, Dir3Guid, File8Guid),
 
     verify_hardlinks(Config, CheckSelectors, DirGuids3, [{0, 0}, {0, 0}, {0, 1}, {1, 1}], FileSize),
     ?assertMatch({ok, _}, lfm_proxy:mv(Worker, SessId, ?FILE_REF(Link11Guid), ?FILE_REF(Dir1Guid), generator:gen_name())),
     verify_hardlinks(Config, CheckSelectors, DirGuids3, [{0, 1}, {0, 0}, {0, 0}, {1, 1}], FileSize),
-    append_files(Config, WriteNodesSelector, [Link11Guid], 0), % Override on writer node
-    FileSize8 = append_files(Config, WriteNodesSelector, [Link11Guid], FileSize),
+    append_files(Config, Worker, [Link11Guid], 0), % Override on writer node
+    FileSize8 = append_files(Config, Worker, [Link11Guid], FileSize),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids3, [{0, 1}, {0, 0}, {0, 0}, {1, 1}], FileSize8),
     ?assertMatch({ok, _}, lfm_proxy:mv(Worker, SessId, ?FILE_REF(File8Guid), ?FILE_REF(Dir2Guid), generator:gen_name())),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids3, [{0, 1}, {1, 1}, {0, 0}, {0, 0}], FileSize8),
@@ -301,13 +294,11 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link11Guid))),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids3, [{0, 0}, {0, 0}, {0, 0}, {0, 0}], FileSize8),
 
-    % Test rename of dir with hardlinks
-    File9Guid = file_ops_test_utils:create_file(Creator, CreatorSessId, Dir1Guid, generator:gen_name(), FileContent),
-    File10Guid = file_ops_test_utils:create_file(Creator, CreatorSessId, Dir2Guid, generator:gen_name(), FileContent),
-    ?assertMatch({ok, _},
-        lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(File10Guid), ?FILE_REF(Dir1Guid), generator:gen_name())),
-    ?assertMatch({ok, _},
-        lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(File9Guid), ?FILE_REF(Dir3Guid), generator:gen_name())),
+    % * rename of a dir with hardlinks
+    {File9Guid, _} = create_reg_file_in_dir(Config, Creator, Dir1Guid),
+    {File10Guid, _} = create_reg_file_in_dir(Config, Creator, Dir2Guid),
+    create_hardlink_in_dir(Config, Creator, Dir1Guid, File10Guid),
+    create_hardlink_in_dir(Config, Creator, Dir3Guid, File9Guid),
 
     % Note - list of tuples describe {INodesExpectedCount, LinksExpectedCount} or
     %        {INodesExpectedCount, LinksExpectedCount, DirExpectedCount} if dir contains subdirectories
@@ -319,29 +310,32 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     ?assertMatch({ok, _}, lfm_proxy:mv(Worker, SessId, ?FILE_REF(Dir1Guid), ?FILE_REF(Dir4Guid), generator:gen_name())),
     verify_hardlinks(Config, CheckSelectors, [Dir4Guid], [{2, 4, 3}], FileSize),
 
+    % * recursive deletion of dirs with hardlinks
     ?assertMatch(ok, lfm_proxy:rm_recursive(Worker, SessId, ?FILE_REF(Dir2Guid))),
     verify_hardlinks(Config, CheckSelectors, [Dir4Guid], [{2, 3, 2}], FileSize),
     ?assertMatch(ok, lfm_proxy:rm_recursive(Worker, SessId, ?FILE_REF(Dir3Guid))),
     verify_hardlinks(Config, CheckSelectors, [Dir4Guid], [{2, 2, 1}], FileSize),
     ?assertMatch(ok, lfm_proxy:rm_recursive(Worker, SessId, ?FILE_REF(Dir1Guid))),
     verify_hardlinks(Config, CheckSelectors, [Dir4Guid], [{0, 0}], FileSize),
-    ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir4Guid))),
+    ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir4Guid))).
 
 
-    % Verify multiple open/close operations on single file/hardlink and cleaning of files after provider restart
-    [Dir5Guid, Dir6Guid] = DirGuids4 = lists:map(fun(_) ->
-        {ok, DirGuid} = ?assertMatch({ok, _},
-            lfm_proxy:mkdir(Creator, CreatorSessId, filename:join(["/", SpaceName, generator:gen_name()]))),
-        DirGuid
-    end, lists:seq(1,2)),
-    [File12Guid, File13Guid, File14Guid, File15Guid] = FileGuids3 = lists:map(fun(_) ->
-        file_ops_test_utils:create_file(Creator, CreatorSessId, Dir5Guid, generator:gen_name(), FileContent)
-    end, lists:seq(1,4)),
-    [Link12Guid, Link13Guid, Link14Guid, Link15Guid] = lists:map(fun(FileGuid) ->
-        {ok, #file_attr{guid = LinkGuid}} = ?assertMatch({ok, _},
-            lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(FileGuid), ?FILE_REF(Dir6Guid), generator:gen_name())),
-        LinkGuid
-    end, FileGuids3),
+hardlinks_open_close_test_base(Config, Creator, Worker, CheckSelectors) ->
+    % * verify multiple open/close operations on a single file/hardlink and cleaning of files after provider restart
+
+    SessId = lfm_test_utils:get_user1_session_id(Config, Worker),
+    [OpenedFileCheckSelector | _] = CheckSelectors,
+
+    #{
+        parent_guid := Dir5Guid,
+        file_guids := [File12Guid, File13Guid, File14Guid, File15Guid] = FileGuids3,
+        file_size := FileSize
+    } = create_regular_files(Config, Creator, 4),
+
+    #{parent_guid := Dir6Guid, hardlink_guids := [Link12Guid, Link13Guid, Link14Guid, Link15Guid]} =
+        create_hardlinks_to_files(Config, Creator, FileGuids3),
+
+    DirGuids4 = [Dir5Guid, Dir6Guid],
 
     verify_hardlinks(Config, CheckSelectors, DirGuids4, [{4, 4}, {0, 4}], FileSize),
     {ok, Handle4} = ?assertMatch({ok, _}, lfm_proxy:open(Worker, SessId, ?FILE_REF(Link12Guid), rdwr)),
@@ -386,28 +380,125 @@ hardlinks_test(Config, CreatorSelector, WriteNodesSelector, StatsCheckNodesSelec
     ?assertEqual(ok, lfm_proxy:close(Worker, Handle11)),
     verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
 
-    % TODO VFS-11389 - fix test
-%%    % Test close right after unlink
-%%    File16Guid = file_ops_test_utils:create_file(Creator, CreatorSessId, Dir6Guid, generator:gen_name(), FileContent),
-%%    {ok, #file_attr{guid = Link16Guid}} = ?assertMatch({ok, _},
-%%        lfm_proxy:make_link(Creator, CreatorSessId, ?FILE_REF(File16Guid), ?FILE_REF(Dir5Guid), generator:gen_name())),
-%%    verify_hardlinks(Config, CheckSelectors, DirGuids4, [{0, 1}, {1, 1}], FileSize),
-%%
-%%    {ok, Handle12} = ?assertMatch({ok, _}, lfm_proxy:open(Worker, SessId, ?FILE_REF(File16Guid), rdwr)),
-%%    ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File16Guid))),
-%%    ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link16Guid))),
-%%    ?assertEqual(ok, lfm_proxy:close(Worker, Handle12)),
-%%    verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
-%%
-%%    timer:sleep(15000),
-%%    verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
+    ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir5Guid))),
+    ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir6Guid))).
+
+
+hardlinks_close_right_after_deletion_test_base(Config, Creator, Worker, CheckSelectors) ->
+    % * test file close right after last hardlink deletion
+
+    SessId = lfm_test_utils:get_user1_session_id(Config, Worker),
+    [OpenedFileCheckSelector | _] = CheckSelectors,
+
+    #{
+        parent_guid := Dir6Guid,
+        file_guids := [File16Guid] = FileGuids3,
+        file_size := FileSize
+    } = create_regular_files(Config, Creator, 1),
+
+    #{parent_guid := Dir5Guid, hardlink_guids := [Link16Guid]} =
+        create_hardlinks_to_files(Config, Creator, FileGuids3),
+
+    DirGuids4 = [Dir5Guid, Dir6Guid],
+
+    verify_hardlinks(Config, CheckSelectors, DirGuids4, [{0, 1}, {1, 1}], FileSize),
+
+    {ok, Handle12} = ?assertMatch({ok, _}, lfm_proxy:open(Worker, SessId, ?FILE_REF(File16Guid), rdwr)),
+    ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File16Guid))),
+    ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link16Guid))),
+    ?assertEqual(ok, lfm_proxy:close(Worker, Handle12)),
+    verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
+
+    timer:sleep(15000),
+    verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
 
     ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir5Guid))),
     ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir6Guid))).
 
 
+hardlinks_chain_test_base(Config, WorkerA, WorkerB, CheckSelectors) ->
+    % * test hardlinks created from another hardlink when referenced file is deleted
+    % * test main hardlink selection with coexisting hardlinks created on different provider
+
+    SessIdFun = fun(Worker) -> lfm_test_utils:get_user1_session_id(Config, Worker) end,
+
+    #{parent_guid := Dir1Guid, file_guids := [File1Guid], file_size := FileSize} =
+        create_regular_files(Config, WorkerA, 1),
+
+    #{parent_guid := Dir2Guid, hardlink_guids := [LinkAGuid]} =
+        create_hardlinks_to_files(Config, WorkerA, [File1Guid]),
+
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid], [{1, 1}, {0, 1}], FileSize),
+    ?assertEqual(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(File1Guid))),
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid], [{0, 0}, {1, 1}], FileSize),
+
+    #{parent_guid := Dir3Guid, hardlink_guids := [LinkBGuid]} =
+        create_hardlinks_to_files(Config, WorkerB, [LinkAGuid]),
+
+    ?assertEqual(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(File1Guid))),
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid, Dir3Guid], [{0, 0}, {1, 1}, {0, 1}], FileSize),
+    ?assertEqual(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(LinkAGuid))),
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid, Dir3Guid], [{0, 0}, {0, 0}, {1, 1}], FileSize),
+
+    #{parent_guid := Dir4Guid, hardlink_guids := [LinkCGuid]} =
+        create_hardlinks_to_files(Config, WorkerA, [LinkBGuid]),
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid, Dir3Guid, Dir4Guid], [{0, 0}, {0, 0}, {1, 1}, {0, 1}], FileSize),
+
+    ?assertEqual(ok, lfm_proxy:unlink(WorkerB, SessIdFun(WorkerB), ?FILE_REF(LinkBGuid))),
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid, Dir3Guid, Dir4Guid], [{0, 0}, {0, 0}, {0, 0}, {1, 1}], FileSize),
+
+    ?assertEqual(ok, lfm_proxy:unlink(WorkerB, SessIdFun(WorkerB), ?FILE_REF(LinkCGuid))),
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid, Dir3Guid, Dir4Guid], [{0, 0}, {0, 0}, {0, 0}, {0, 0}], FileSize),
+
+    ?assertMatch(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(Dir1Guid))),
+    ?assertMatch(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(Dir2Guid))),
+    ?assertMatch(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(Dir3Guid))),
+    ?assertMatch(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(Dir4Guid))).
+
+
+create_regular_files(Config, Node, FilesNum) ->
+    SessId = lfm_test_utils:get_user1_session_id(Config, Node),
+    SpaceName = lfm_test_utils:get_user1_first_space_name(Config),
+
+    {ok, ParentGuid} = lfm_proxy:mkdir(Node, SessId, filename:join(["/", SpaceName, generator:gen_name()])),
+    {FileGuids, FileSize} = lists:foldl(fun(_, {AccList, _}) ->
+        {Guid, Size} = create_reg_file_in_dir(Config, Node, ParentGuid),
+        {[Guid | AccList], Size}
+    end, {[], undefined}, lists:seq(1, FilesNum)),
+    #{
+        parent_guid => ParentGuid,
+        file_guids => FileGuids,
+        file_size => FileSize
+    }.
+
+
+create_hardlinks_to_files(Config, Node, FileGuids) ->
+    SessId = lfm_test_utils:get_user1_session_id(Config, Node),
+    SpaceName = lfm_test_utils:get_user1_first_space_name(Config),
+
+    {ok, ParentGuid} = lfm_proxy:mkdir(Node, SessId, filename:join(["/", SpaceName, generator:gen_name()])),
+    HardlinkGuids = lists:map(fun(FileGuid) -> create_hardlink_in_dir(Config, Node, ParentGuid, FileGuid) end, FileGuids),
+    #{
+        parent_guid => ParentGuid,
+        hardlink_guids => HardlinkGuids
+    }.
+
+
+create_hardlink_in_dir(Config, Node, ParentGuid, TargetFileGuid) ->
+    SessId = lfm_test_utils:get_user1_session_id(Config, Node),
+    {ok, #file_attr{guid = LinkGuid}} = ?assertMatch({ok, _},
+        lfm_proxy:make_link(Node, SessId, ?FILE_REF(TargetFileGuid), ?FILE_REF(ParentGuid), generator:gen_name())),
+    LinkGuid.
+
+
+create_reg_file_in_dir(Config, Node, ParentGuid) ->
+    SessId = lfm_test_utils:get_user1_session_id(Config, Node),
+    FileContent = <<"1234567890">>,
+    {file_ops_test_utils:create_file(Node, SessId, ParentGuid, generator:gen_name(), FileContent), byte_size(FileContent)}.
+
 
 verify_hardlinks(Config, NodesSelectors, DirGuids, DirSizes, FileSize) ->
+    % DirSizes: list of tuples describe {INodesExpectedCount, LinksExpectedCount} for each dir
     ct:print("Verify existing hardlinks stats"),
     verify_hardlinks_stats_enabled(Config, NodesSelectors, DirGuids, DirSizes, FileSize),
     disable(Config),
@@ -1581,8 +1672,7 @@ clean_space_and_verify_stats(Config) ->
     end, Workers).
 
 
-append_files(Config, NodesSelector, Guids, CurrentSize) ->
-    [Worker | _] = ?config(NodesSelector, Config),
+append_files(Config, Worker, Guids, CurrentSize) ->
     SessId = lfm_test_utils:get_user1_session_id(Config, Worker),
     BytesToAppend = 10,
     lists:foreach(fun(Guid) ->
