@@ -88,7 +88,10 @@ register(FileUuid, LinkUuid) ->
                 {error, ?EMLINK};
             _ ->
                 ProviderReferences = maps:get(ProviderId, References, []),
-                {ok, Record#file_meta{references = References#{ProviderId => [LinkUuid | ProviderReferences]}}}
+                % NOTE: new reference is appended, as the order of the already existing ones must not change -
+                %       the head of the list returned by list_references/1 is the main reference of the file
+                %       (see file_location.main_hardlink_uuid), which is the one the file sizes are accounted to.
+                {ok, Record#file_meta{references = References#{ProviderId => ProviderReferences ++ [LinkUuid]}}}
         end
     end).
 

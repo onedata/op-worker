@@ -45,7 +45,12 @@ create_doc(FileCtx, StorageFileCreated, GeneratedKey, QoSCheckSizeLimit, IsSyncE
     {StorageFileId, FileCtx2} = file_ctx:get_new_storage_file_id(FileCtx),
     {StorageId, FileCtx3} = file_ctx:get_storage_id(FileCtx2),
     {Size, FileCtx4} = file_ctx:get_file_size_from_remote_locations(FileCtx3),
-    {ok, [MainHardlink | _]} = file_ctx:list_references_const(FileCtx4),
+    % the reference list of an already deleted file is empty, so it does not name the main
+    % hardlink and the location is accounted to the file itself
+    MainHardlink = case file_ctx:list_references_const(FileCtx4) of
+        {ok, [FirstReference | _]} -> FirstReference;
+        _ -> FileUuid
+    end,
     Location = #file_location{
         provider_id = oneprovider:get_id(),
         file_id = StorageFileId,

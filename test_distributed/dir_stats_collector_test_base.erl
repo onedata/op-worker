@@ -245,7 +245,9 @@ hardlinks_advanced_test_base(Config, Creator, Worker, CheckSelectors, Overridden
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 3}, {0, 3}, {3, 3}], FileSize2),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File5Guid))),
     FileSize3 = append_files(Config, Worker, [Link5Guid, File6Guid, Link10Guid], FileSize2),
-    verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 3}, {1, 3}, {2, 2}], FileSize3),
+    % the inode of the deleted File5 is accounted to the first of its remaining references,
+    % which is Link5 in Dir1 - the hardlinks of Dir1 were registered before those of Dir2
+    verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{1, 3}, {0, 3}, {2, 2}], FileSize3),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link8Guid))),
     verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{1, 3}, {0, 2}, {2, 2}], FileSize3),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link5Guid))),
@@ -262,7 +264,9 @@ hardlinks_advanced_test_base(Config, Creator, Worker, CheckSelectors, Overridden
     % * appending to an opened deleted file
     {ok, Handle3} = ?assertMatch({ok, _}, lfm_proxy:open(Worker, SessId, ?FILE_REF(File7Guid), rdwr)),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File7Guid))),
-    verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{0, 1}, {1, 1}, {0, 0}], FileSize4),
+    % as with File5 above, the inode of the deleted File7 is accounted to the first of its
+    % remaining references, which is Link7 in Dir1
+    verify_hardlinks(Config, OverriddenFileCheckSelectors, DirGuids2, [{1, 1}, {0, 1}, {0, 0}], FileSize4),
     FileSize5 = append_files(Config, Worker, [Link7Guid], FileSize4),
     ?assertMatch({ok, _}, lfm_proxy:write(Worker, Handle3, FileSize5, <<"xyz">>)),
     FileSize6 = FileSize5 + 3,

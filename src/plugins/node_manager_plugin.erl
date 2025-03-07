@@ -374,6 +374,7 @@ upgrade_cluster(10) ->
         lists:foreach(fun index:restore_after_couchbase_upgrade_from_4_5_to_6_6/1, SpaceIds)
     end),
     {ok, 11}.
+% fixme reinitialize stats
 
 
 %%--------------------------------------------------------------------

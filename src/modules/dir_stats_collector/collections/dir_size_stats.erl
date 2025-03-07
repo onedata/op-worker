@@ -191,8 +191,8 @@ report_virtual_size_changed(Guid, SizeDiff, UpdateReason) ->
                 ?MODULE, #{?VIRTUAL_SIZE => SizeDiff});
         [] ->
             ok = dir_stats_collector:update_stats_of_parent(Guid, ?MODULE, #{?VIRTUAL_SIZE => SizeDiff});
-        References ->
-            {ok, MainRef} = fslogic_location:get_main_hardlink(Uuid),
+        [FirstRef | _] = References ->
+            MainRef = resolve_main_hardlink(Uuid, FirstRef),
             case lists:member(MainRef, References) of
                 true ->
                     ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(MainRef, SpaceId), ?MODULE,
@@ -213,7 +213,7 @@ report_physical_size_changed(_Guid, _StorageId, 0) ->
 report_physical_size_changed(Guid, StorageId, SizeDiff) ->
     {Uuid, SpaceId} = file_id:unpack_guid(Guid),
     replica_synchronizer:apply(file_ctx:new_by_guid(Guid), fun() ->
-        {ok, MainRef} = fslogic_location:get_main_hardlink(Uuid),
+        MainRef = resolve_main_hardlink(Uuid, Uuid),
         dir_stats_collector:update_stats_of_parent(
             file_id:pack_guid(MainRef, SpaceId), ?MODULE, #{?PHYSICAL_SIZE(StorageId) => SizeDiff})
     end).
@@ -529,6 +529,27 @@ get_ctx() ->
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% The reference a file's size is accounted to, which is the main hardlink recorded in the
+%% file's local file_location. A file that has no local location document has no recorded
+%% main hardlink - the location of a file being created is not there yet, and the one of a
+%% file being deleted is already gone - and the size is then accounted to FallbackRef.
+%% NOTE: must not raise. Both callers run where an exception takes a long lived process
+%% down with it, report_physical_size_changed/3 inside the replica synchronizer of the
+%% file itself; an approximate statistic is by far the lesser of the two outcomes.
+%% @end
+%%--------------------------------------------------------------------
+-spec resolve_main_hardlink(file_meta:uuid(), FallbackRef :: file_meta:uuid()) ->
+    file_meta:uuid().
+resolve_main_hardlink(Uuid, FallbackRef) ->
+    case fslogic_location:get_main_hardlink(Uuid) of
+        {ok, MainRef} -> MainRef;
+        {error, _} -> FallbackRef
+    end.
+
 
 %% @private
 -spec update_logical_size(file_id:file_guid(), integer()) -> ok.
