@@ -373,8 +373,15 @@ upgrade_cluster(10) ->
         {ok, SpaceIds} = provider_logic:get_spaces(),
         lists:foreach(fun index:restore_after_couchbase_upgrade_from_4_5_to_6_6/1, SpaceIds)
     end),
+    % run async so it does not block when waiting for a traverse pool to start (see traverse_utils)
+    async_run_with_oz_connection_after_upgrade(fun() ->
+        {ok, SpaceIds} = provider_logic:get_spaces(),
+        lists:foreach(fun(SpaceId) ->
+            ?notice("Reinitializing stats for space '~ts' after upgrade", [SpaceId]),
+            dir_stats_service_state:reinitialize_stats_for_space(SpaceId)
+        end, SpaceIds)
+    end),
     {ok, 11}.
-% fixme reinitialize stats
 
 
 %%--------------------------------------------------------------------
