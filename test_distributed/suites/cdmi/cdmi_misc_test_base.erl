@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -77,7 +77,7 @@ open_binary_file_without_permission_test(Config) ->
     ?assertMatch(ok, cdmi_test_utils:mock_opening_file_without_perms(Config), ?CDMI_ATTEMPTS),
 
     {ok, Code, _Headers, Response} = ?assertMatch(
-        {ok, ?HTTP_400_BAD_REQUEST, _, _},
+        {ok, ?HTTP_403_FORBIDDEN, _, _},
         cdmi_test_utils:do_request(WorkerP1, FilePath, get, RequestHeaders),
         ?CDMI_ATTEMPTS
     ),
@@ -107,7 +107,7 @@ open_cdmi_file_without_permission_test(Config) ->
 
     ?assertMatch(ok, cdmi_test_utils:mock_opening_file_without_perms(Config), ?CDMI_ATTEMPTS),
     {ok, Code, _Headers, Response} = ?assertMatch(
-        {ok, ?HTTP_400_BAD_REQUEST, _, _},
+        {ok, ?HTTP_403_FORBIDDEN, _, _},
         cdmi_test_utils:do_request(
             ?CDMI_WORKERS(Config), FilePath, get, RequestHeaders
         ),

@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -503,7 +503,7 @@ build_get_attrs_validate_rest_call_fun(FileAttr, ShareId) ->
                     {RespCode, maps:remove(<<"creationTime">>, RespBody)}
                 );
             {error, _} = Error ->
-                ?assertEqual({?HTTP_400_BAD_REQUEST, #{<<"error">> => errors:to_json(Error)}}, {RespCode, RespBody})
+                ?assertEqual({?HTTP_403_FORBIDDEN, #{<<"error">> => errors:to_json(Error)}}, {RespCode, RespBody})
         end
     end.
 
