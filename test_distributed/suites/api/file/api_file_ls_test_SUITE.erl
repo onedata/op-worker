@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -496,7 +496,7 @@ get_dir_children_on_provider_not_supporting_space_test(_Config) ->
 
     ValidateRestListedFilesOnProvidersNotSupportingSpaceFun = fun(_, {ok, RespCode, _, RespBody}) ->
         ?assertEqual(
-            {?HTTP_400_BAD_REQUEST, ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(Space1Id, P2Id))},
+            {?HTTP_404_NOT_FOUND, ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(Space1Id, P2Id))},
             {RespCode, RespBody}
         )
     end,

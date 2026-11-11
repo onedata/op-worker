@@ -1019,7 +1019,7 @@ schedule_transfer_by_rest(Worker, SpaceId, UserId, RequiredPrivs, URL, Method, B
             end;
         false ->
             {ok, Code, _, RespBody} = rest_test_utils:request(Worker, URL, Method, Headers, Body),
-            ?assertMatch(400, Code),
+            ?assertMatch(404, Code),
             ?assertMatch(
                 ?ERR_SPACE_NOT_SUPPORTED_BY(_, _),
                 errors:from_json(maps:get(<<"error">>, json_utils:decode(RespBody)))

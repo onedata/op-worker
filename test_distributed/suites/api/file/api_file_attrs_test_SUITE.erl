@@ -279,7 +279,7 @@ get_attrs_on_provider_not_supporting_space_test(_Config) ->
 
     ValidateRestCallResultFun = fun(_, {ok, RespCode, _RespHeaders, RespBody}) ->
         ExpError = ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id)),
-        ?assertEqual({?HTTP_400_BAD_REQUEST, ExpError}, {RespCode, RespBody})
+        ?assertEqual({?HTTP_404_NOT_FOUND, ExpError}, {RespCode, RespBody})
     end,
     ValidateGsCallResultFun = fun(_, Result) ->
         ?assertEqual(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id), Result)
@@ -764,7 +764,7 @@ set_mode_on_provider_not_supporting_space_test(_Config) ->
 
     ValidateRestCallResultFun = fun(_, {ok, RespCode, _RespHeaders, RespBody}) ->
         ExpError = ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id)),
-        ?assertEqual({?HTTP_400_BAD_REQUEST, ExpError}, {RespCode, RespBody})
+        ?assertEqual({?HTTP_404_NOT_FOUND, ExpError}, {RespCode, RespBody})
     end,
     ValidateGsCallResultFun = fun(_, Result) ->
         ?assertEqual(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id), Result)
@@ -1714,7 +1714,7 @@ get_historical_dir_size_stats_disabled_test(Config) ->
         ?assertEqual(?ERR_DIR_STATS_DISABLED_FOR_SPACE, Result)
     end,
     ValidateRestErrorCallFun = fun(_TestCtx, {ok, RespCode, _RespHeaders, RespBody}) ->
-        ?assertEqual(?HTTP_400_BAD_REQUEST, RespCode),
+        ?assertEqual(?HTTP_409_CONFLICT, RespCode),
         ?assertEqual(#{<<"error">> => errors:to_json(?ERR_DIR_STATS_DISABLED_FOR_SPACE)}, RespBody)
     end,
 
