@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Lukasz Opiola
-%%% @copyright (C) 2018-2021 ACK CYFRONET AGH
+%%% @copyright (C) 2018-2021 Onedata (onedata.org)
 %%% This software is released under the MIT license 
 %%% cited in 'LICENSE.txt'.
 %%% @end

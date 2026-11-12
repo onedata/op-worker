@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Michał Stanisz
-%%% @copyright (C) 2022 ACK CYFRONET AGH
+%%% @copyright (C) 2022 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
