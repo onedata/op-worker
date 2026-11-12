@@ -340,10 +340,12 @@ test_for_hardlink_between_files_test(_Config) ->
             ValidateResultFun(Guid, MappedResult, {ok, #{}}, ?ERROR_NOT_FOUND, ?ERR_BAD_VALUE_IDENTIFIER(<<"guid">>))
     end,
     
+    % REST takes an id that isn't an object id for a space id, so instead of
+    % a bad identifier it answers that the space isn't supported here
     ValidateRestCallResultFun = fun
         (_, {ok, RespCode, _RespHeaders, _RespBody}) ->
             Guid = api_test_memory:get(MemRef, <<"guid">>),
-            ValidateResultFun(Guid, RespCode, 204, 404, 400)
+            ValidateResultFun(Guid, RespCode, ?HTTP_204_NO_CONTENT, ?HTTP_404_NOT_FOUND, ?HTTP_404_NOT_FOUND)
     end,
     
     ?assert(onenv_api_test_runner:run_tests([
@@ -1269,8 +1271,11 @@ get_symlink_distribution_test(Config) ->
                     name = <<"Get distribution for ", FileType/binary, " using /data/FileId/distribution rest endpoint">>,
                     type = rest,
                     prepare_args_fun = build_get_distribution_prepare_rest_args_fun(FileObjectId),
-                    validate_result_fun = fun(_TestCtx, {ok, RespCode, _RespHeaders, _RespBody}) ->
-                        ?assertEqual(?HTTP_400_BAD_REQUEST, RespCode)
+                    validate_result_fun = fun(_TestCtx, {ok, RespCode, _RespHeaders, RespBody}) ->
+                        ?assertEqual(
+                            {?HTTP_409_CONFLICT, ?REST_ERROR(?ERR_NOT_SUPPORTED_FOR_SYMLINKS)},
+                            {RespCode, RespBody}
+                        )
                     end
                 }
             ]
