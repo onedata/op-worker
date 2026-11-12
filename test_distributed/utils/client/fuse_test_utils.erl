@@ -60,7 +60,7 @@
 -export([generate_ping_message/0, generate_ping_message/1]).
 
 -export([
-    send_fuse_request/2,
+    send_fuse_request/2, send_fuse_request_with_description/2,
     create_file/3, create_file/5, create_777_mode_file/3,
     delete_file/2,
     make_link/4, make_link/5,
@@ -551,10 +551,25 @@ generate_proxyio_message(MsgId, Parameters, ProxyIORequest) ->
 %%--------------------------------------------------------------------
 -spec send_fuse_request(ssl:sslsocket(), tuple()) -> ok | {ok, term()} | {error, atom()}.
 send_fuse_request(Sock, FuseRequest) ->
+    case send_fuse_request_with_description(Sock, FuseRequest) of
+        {error, Code, _Description} -> {error, Code};
+        Result -> Result
+    end.
+
+
+%%--------------------------------------------------------------------
+%% @doc
+%% Like send_fuse_request/2, but an error keeps the status's description,
+%% since an errno alone may not tell which error the server raised.
+%% @end
+%%--------------------------------------------------------------------
+-spec send_fuse_request_with_description(ssl:sslsocket(), tuple()) ->
+    ok | {ok, term()} | {error, atom(), binary() | undefined}.
+send_fuse_request_with_description(Sock, FuseRequest) ->
     MsgId = ?MSG_ID,
     ok = ssl:send(Sock, generate_fuse_request_message(MsgId, FuseRequest)),
     #'ServerMessage'{message_body = {fuse_response, #'FuseResponse'{
-        status = #'Status'{code = Code},
+        status = #'Status'{code = Code, description = Description},
         fuse_response = Response
     }}} = ?assertMatch(#'ServerMessage'{
         message_id = MsgId,
@@ -563,7 +578,7 @@ send_fuse_request(Sock, FuseRequest) ->
     case {Code, Response} of
         {ok, undefined} -> ok;
         {ok, {_, Content}} -> {ok, Content};
-        _ -> {error, Code}
+        _ -> {error, Code, Description}
     end.
 
 
