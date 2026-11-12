@@ -114,8 +114,8 @@ start(ArchiveDoc, UserCtx, ParentGuid, TargetFilename) ->
                     {ok, RootFileGuid};
                 {error, eexist} ->
                     ?ERROR_ALREADY_EXISTS;
-                {error, Reason} ->
-                    ?ERR_POSIX(?err_ctx(), Reason)
+                {error, _} = Error ->
+                    request_error_handler:to_error(Error)
             end;
         Error ->
             Error

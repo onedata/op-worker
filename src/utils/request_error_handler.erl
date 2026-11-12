@@ -19,7 +19,7 @@
 
 %% API
 -export([handle/5]).
--export([infer_error/1]).
+-export([infer_error/1, to_error/1]).
 
 -define(SHOULD_LOG_REQUESTS_ON_ERROR, application:get_env(
     ?CLUSTER_WORKER_APP_NAME, log_requests_on_error, false
@@ -75,6 +75,23 @@ infer_error(Error) ->
             {true, ?ERR_POSIX(?err_ctx(), Error)};
         false ->
             false
+    end.
+
+
+%%--------------------------------------------------------------------
+%% @doc
+%% Returns the error that Reason stands for: a known error as it is, a POSIX
+%% code as ?ERR_POSIX, anything else as an internal server error, logged.
+%% ?ERR_POSIX encodes only a POSIX code.
+%% @end
+%%--------------------------------------------------------------------
+-spec to_error(term()) -> errors:error().
+to_error(Reason) ->
+    case infer_error(Reason) of
+        {true, Error} ->
+            Error;
+        false ->
+            ?report_internal_server_error(?autoformat_with_msg("Unexpected error", [Reason]))
     end.
 
 

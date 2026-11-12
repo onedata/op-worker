@@ -348,8 +348,8 @@ create(#op_req{auth = Auth, data = Data, gri = #gri{aspect = register_file}}) ->
                         [Error]
                     )))
             end;
-        throw:PosixErrno ->
-            throw(?ERR_POSIX(?err_ctx(), PosixErrno))
+        throw:Reason ->
+            throw(request_error_handler:to_error(Reason))
     end;
 
 create(#op_req{auth = Auth, gri = #gri{id = FileGuid, aspect = cancel_archive_recall}}) ->

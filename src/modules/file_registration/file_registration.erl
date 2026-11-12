@@ -171,9 +171,9 @@ register_internal(SessId, SpaceId, DestinationPath, StorageId, StorageFileId, Sp
             ?ERR_STAT_OPERATION_NOT_SUPPORTED(?err_ctx(), StorageId);
         throw:{error, _} = Error ->
             Error;
-        throw:PosixError ->
+        throw:Reason ->
             % posix errors are thrown as single atoms
-            ?ERR_POSIX(?err_ctx(), PosixError);
+            request_error_handler:to_error(Reason);
         Error:Reason:Stacktrace2 ->
             ?error_stacktrace(
                 "Failed registration of file ~ts located on storage ~ts in space ~ts under path ~ts.~n"
