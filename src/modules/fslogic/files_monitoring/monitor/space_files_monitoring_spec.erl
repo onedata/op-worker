@@ -115,7 +115,7 @@ parse_and_validate_observed_dir(ObjectId, Key, SpaceId, UserCtx) ->
         )
     catch
         throw:Errno when is_atom(Errno) ->
-            throw(?ERR_BAD_DATA(?err_ctx(), Key, ?ERR_POSIX(?err_ctx(), Errno)));
+            throw(?ERR_BAD_DATA(?err_ctx(), Key, request_error_handler:to_error({error, Errno})));
         Class:Reason:Stacktrace ->
             Error = ?examine_exception(Class, Reason, Stacktrace),
             throw(?ERR_BAD_DATA(?err_ctx(), Key, Error))

@@ -101,7 +101,7 @@ resolve_file_path(SessionId, Path) ->
 resolve_guid_by_relative_path(SessionId, RootFileGuid, RelativePath) ->
     case lfm:resolve_guid_by_relative_path(SessionId, RootFileGuid, RelativePath) of
         {ok, Guid} -> {ok, Guid};
-        {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+        {error, Errno} -> throw(request_error_handler:to_error({error, Errno}))
     end.
 
 

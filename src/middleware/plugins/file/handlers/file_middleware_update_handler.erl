@@ -70,7 +70,7 @@ data_spec(#op_req{gri = #gri{aspect = acl}}) -> #{
             try
                 {true, acl:from_json(JsonAcl, gui)}
             catch throw:{error, Errno} ->
-                throw(?ERR_POSIX(?err_ctx(), Errno))
+                throw(request_error_handler:to_error({error, Errno}))
             end
         end}
     }

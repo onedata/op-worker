@@ -416,7 +416,7 @@ resolve_target_file(#op_req{
 
     case Result of
         {ok, ResolvedGuid} -> ResolvedGuid;
-        {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+        {error, Errno} -> throw(request_error_handler:to_error({error, Errno}))
     end;
 resolve_target_file(#op_req{gri = #gri{id = TargetFileGuid}}) ->
     TargetFileGuid.
@@ -444,7 +444,7 @@ create(CreateFun, SessionId, ParentGuid, Name, Mode, true) ->
             ?lfm_check(lfm:set_perms(SessionId, ?FILE_REF(ResolvedGuid), Mode)),
             {ResolvedGuid, NewFileCreated};
         {error, Errno} ->
-            throw(?ERR_POSIX(?err_ctx(), Errno))
+            throw(request_error_handler:to_error({error, Errno}))
     end.
 
 
@@ -463,7 +463,7 @@ create_link(CreateFun, SessionId, ParentGuid, Name, true) ->
             delete_file(SessionId, ParentGuid, Name),
             create_link(CreateFun, SessionId, ParentGuid, Name, true);
         {error, Errno} ->
-            throw(?ERR_POSIX(?err_ctx(), Errno))
+            throw(request_error_handler:to_error({error, Errno}))
     end.
 
 
@@ -477,7 +477,7 @@ delete_file(SessionId, ParentGuid, Name) ->
                 ok -> ok;
                 {error, ?ENOENT} -> ok;
                 ?ERROR_NOT_FOUND -> ok;
-                {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+                {error, Errno} -> throw(request_error_handler:to_error({error, Errno}))
             end
     end.
 
@@ -490,5 +490,5 @@ resolve_guid(SessionId, ParentGuid, Name, Fallback) ->
         {ok, ResolvedGuid} -> ResolvedGuid;
         {error, ?ENOENT} -> Fallback();
         ?ERROR_NOT_FOUND -> Fallback();
-        {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+        {error, Errno} -> throw(request_error_handler:to_error({error, Errno}))
     end.
