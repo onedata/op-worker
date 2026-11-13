@@ -23,6 +23,7 @@
 -include("modules/fslogic/fslogic_common.hrl").
 -include("proto/oneclient/fuse_messages.hrl").
 -include("modules/datastore/datastore_models.hrl").
+-include("modules/logical_file_manager/lfm.hrl").
 -include_lib("ctool/include/errors.hrl").
 -include_lib("ctool/include/logging.hrl").
 
@@ -173,7 +174,7 @@ register_internal(SessId, SpaceId, DestinationPath, StorageId, StorageFileId, Sp
             Error;
         throw:Reason ->
             % posix errors are thrown as single atoms
-            request_error_handler:to_error(Reason);
+            ?to_od_error(Reason);
         Error:Reason:Stacktrace2 ->
             ?error_stacktrace(
                 "Failed registration of file ~ts located on storage ~ts in space ~ts under path ~ts.~n"

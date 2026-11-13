@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2019-2021 ACK CYFRONET AGH
+%%% @copyright (C) 2019-2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -12,7 +12,23 @@
 -ifndef(LFM_HRL).
 -define(LFM_HRL, 1).
 
+-include_lib("ctool/include/errors.hrl").
+-include_lib("ctool/include/logging.hrl").
+
 -define(lfm_check(__FunctionCall), lfm:check_result(__FunctionCall)).
+
+% The error that a reason stands for: a known error as it is, a POSIX code as
+% ?ERR_POSIX, anything else as an internal server error, logged. The context
+% and the log line are built where the macro stands, which is where the error
+% is raised.
+-define(to_od_error(__Reason), ((fun(ToOdErrorReason) ->
+    case request_error_handler:infer_error(?err_ctx(), ToOdErrorReason) of
+        {true, ToOdErrorInferred} ->
+            ToOdErrorInferred;
+        false ->
+            ?report_internal_server_error(?autoformat_with_msg("Unexpected error", [ToOdErrorReason]))
+    end
+end)(__Reason))).
 
 -record(file_ref, {
     guid :: file_id:file_guid(),

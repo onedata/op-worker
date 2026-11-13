@@ -15,6 +15,7 @@
 -include("http/space_file_events_stream.hrl").
 -include("middleware/middleware.hrl").
 -include("modules/fslogic/data_access_control.hrl").
+-include("modules/logical_file_manager/lfm.hrl").
 
 %% API
 -export([parse_and_validate/3]).
@@ -115,7 +116,7 @@ parse_and_validate_observed_dir(ObjectId, Key, SpaceId, UserCtx) ->
         )
     catch
         throw:Errno when is_atom(Errno) ->
-            throw(?ERR_BAD_DATA(?err_ctx(), Key, request_error_handler:to_error({error, Errno})));
+            throw(?ERR_BAD_DATA(?err_ctx(), Key, ?to_od_error({error, Errno})));
         Class:Reason:Stacktrace ->
             Error = ?examine_exception(Class, Reason, Stacktrace),
             throw(?ERR_BAD_DATA(?err_ctx(), Key, Error))

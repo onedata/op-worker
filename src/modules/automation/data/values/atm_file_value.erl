@@ -86,7 +86,7 @@ describe_store_item(AtmWorkflowExecutionAuth, Guid, _AtmDataSpec) ->
         {ok, FileAttrs} ->
             {ok, file_attr_translator:to_json(FileAttrs, current, ?ATM_FILE_VALUE_DESCRIBE_ATTRS)};
         {error, Errno} ->
-            request_error_handler:to_error({error, Errno})
+            ?to_od_error({error, Errno})
     end.
 
 
@@ -228,7 +228,7 @@ fetch_attributes(AtmWorkflowExecutionAuth, FileGuid, AttributesToFetch) ->
         {error, Errno} ->
             case fslogic_errors:is_access_error(Errno) of
                 true -> throw({unverified_constraints, ?ATM_ACCESS_CONSTRAINT});
-                false -> throw(request_error_handler:to_error({error, Errno}))
+                false -> throw(?to_od_error({error, Errno}))
             end
     end.
 

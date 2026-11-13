@@ -19,7 +19,7 @@
 
 %% API
 -export([handle/5]).
--export([infer_error/1, to_error/1]).
+-export([infer_error/1, infer_error/2]).
 
 -define(SHOULD_LOG_REQUESTS_ON_ERROR, application:get_env(
     ?CLUSTER_WORKER_APP_NAME, log_requests_on_error, false
@@ -55,43 +55,39 @@ handle(Class, Reason, Stacktrace, SessionId, RequestTerm) ->
 
 
 -spec infer_error(term()) -> {true, errors:error()} | false.
-infer_error({badmatch, Error}) ->
-    infer_error(Error);
-
-infer_error({case_clause, Error}) ->
-    infer_error(Error);
-
-infer_error({error, Reason} = Error) ->
-    case errors:is_known_error(Error) of
-        true ->
-            {true, Error};
-        false ->
-            infer_error(Reason)
-    end;
-
-infer_error(Error) ->
-    case errors:is_posix_code(Error) of
-        true ->
-            {true, ?ERR_POSIX(?err_ctx(), Error)};
-        false ->
-            false
-    end.
+infer_error(Reason) ->
+    infer_error(?err_ctx(), Reason).
 
 
 %%--------------------------------------------------------------------
 %% @doc
-%% Returns the error that Reason stands for: a known error as it is, a POSIX
-%% code as ?ERR_POSIX, anything else as an internal server error, logged.
-%% ?ERR_POSIX encodes only a POSIX code.
+%% Returns the error that Reason stands for, if any: a known error as it is,
+%% a POSIX code as ?ERR_POSIX with ErrorCtx. ?ERR_POSIX encodes only a POSIX
+%% code. The macro ?to_od_error (lfm.hrl) passes the context of the place
+%% where the error is raised.
 %% @end
 %%--------------------------------------------------------------------
--spec to_error(term()) -> errors:error().
-to_error(Reason) ->
-    case infer_error(Reason) of
-        {true, Error} ->
-            Error;
+-spec infer_error(od_error:ctx(), term()) -> {true, errors:error()} | false.
+infer_error(ErrorCtx, {badmatch, Error}) ->
+    infer_error(ErrorCtx, Error);
+
+infer_error(ErrorCtx, {case_clause, Error}) ->
+    infer_error(ErrorCtx, Error);
+
+infer_error(ErrorCtx, {error, Reason} = Error) ->
+    case errors:is_known_error(Error) of
+        true ->
+            {true, Error};
         false ->
-            ?report_internal_server_error(?autoformat_with_msg("Unexpected error", [Reason]))
+            infer_error(ErrorCtx, Reason)
+    end;
+
+infer_error(ErrorCtx, Error) ->
+    case errors:is_posix_code(Error) of
+        true ->
+            {true, ?ERR_POSIX(ErrorCtx, Error)};
+        false ->
+            false
     end.
 
 

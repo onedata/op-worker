@@ -75,7 +75,7 @@ get_user_metadata(SessionId, FileRef) ->
                 {error, ?ENOATTR} ->
                     Acc;
                 {error, Errno} ->
-                    throw(request_error_handler:to_error({error, Errno}))
+                    throw(?to_od_error({error, Errno}))
             end
     end, #{}, Names)).
 
@@ -352,5 +352,5 @@ fill_cdmi_metadata(?ACL_XATTR_NAME, Metadata, SessionId, FileRef, _Attrs) ->
         {error, ?ENOATTR} ->
             Metadata;
         {error, Errno} ->
-            throw(request_error_handler:to_error({error, Errno}))
+            throw(?to_od_error({error, Errno}))
     end.

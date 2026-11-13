@@ -17,6 +17,7 @@
 -include("modules/dataset/archive.hrl").
 -include("modules/datastore/datastore_models.hrl").
 -include("modules/datastore/datastore_runner.hrl").
+-include("modules/logical_file_manager/lfm.hrl").
 -include_lib("ctool/include/errors.hrl").
 -include_lib("ctool/include/logging.hrl").
 
@@ -58,7 +59,7 @@ execute_unsafe_job(Module, JobFunctionName, Options, Job, ErrorHandler) ->
         erlang:apply(Module, JobFunctionName, [Job | Options])
     catch
         _Class:{badmatch, {error, Reason}}:Stacktrace ->
-            ErrorHandler(Job, request_error_handler:to_error({error, Reason}), Stacktrace);
+            ErrorHandler(Job, ?to_od_error({error, Reason}), Stacktrace);
         _Class:Reason:Stacktrace ->
             ErrorHandler(Job, Reason, Stacktrace)
     end.
