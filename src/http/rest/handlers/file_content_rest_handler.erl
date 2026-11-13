@@ -163,10 +163,10 @@ sanitize_params(#op_req{
                 ValidMode when ValidMode >= 0 andalso ValidMode =< 8#1777 ->
                     {true, ValidMode};
                 _ ->
-                    % TODO VFS-7536 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
+                    % TODO VFS-14003 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
                     throw(?ERR_BAD_VALUE_NOT_IN_RANGE(?err_ctx(), Key, 0, 8#1777))
             catch _:_ ->
-                % TODO VFS-7536 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
+                % TODO VFS-14003 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
                 throw(?ERR_BAD_VALUE_INTEGER(?err_ctx(), Key))
             end
         end
