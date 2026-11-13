@@ -6,7 +6,8 @@
 %%% @end
 %%%-------------------------------------------------------------------
 %%% @doc
-%%% Common definitions and macros for logical file manager.
+%%% Common definitions and macros for logical file manager, and ?to_od_error,
+%%% which reads a failure's reason as an error wherever it is raised.
 %%% @end
 %%%-------------------------------------------------------------------
 -ifndef(LFM_HRL).
