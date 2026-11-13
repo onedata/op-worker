@@ -55,6 +55,13 @@ handle(Class, Reason, Stacktrace, SessionId, RequestTerm) ->
     end.
 
 
+%%--------------------------------------------------------------------
+%% @doc
+%% As infer_error/2, with this function's place as the error's context: for
+%% a catch-all that gets a reason thrown elsewhere, where the place that
+%% raised it isn't known. Where it is, ?to_od_error (lfm.hrl) passes it.
+%% @end
+%%--------------------------------------------------------------------
 -spec infer_error(term()) -> {true, errors:error()} | false.
 infer_error(Reason) ->
     infer_error(?err_ctx(), Reason).
