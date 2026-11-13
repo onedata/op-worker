@@ -6,8 +6,9 @@
 %%% @end
 %%%-------------------------------------------------------------------
 %%% @doc 
-%%% Module containing utility functions concerning request errors handling 
-%%% in Oneprovider.
+%%% Module containing utility functions concerning request errors handling
+%%% in Oneprovider, and the reading of a failure's reason as an error, which
+%%% ?to_od_error (lfm.hrl) does for requests, lfm and background jobs alike.
 %%% @end
 %%%-------------------------------------------------------------------
 -module(request_error_handler).

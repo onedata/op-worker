@@ -600,8 +600,9 @@ list_multipart_parts(SessId, UploadId, Limit, StartAfter) ->
 
 %%--------------------------------------------------------------------
 %% @doc
-%% Checks result of lfm call and if it's error throws ?ERR_POSIX.
-%% Otherwise returns it.
+%% Checks result of lfm call and returns it, or throws its error: a known
+%% error as it is, an errno as ?ERR_POSIX, anything else as an internal
+%% server error, logged.
 %% @end
 %%--------------------------------------------------------------------
 -spec check_result(OK | {error, term()}) -> OK | no_return() when
