@@ -31,7 +31,8 @@
     create_file_test/1,
     create_file_at_path_test/1,
     update_file_content_test/1,
-    create_file_at_path_with_create_parents_in_parallel_test/1
+    create_file_at_path_with_create_parents_in_parallel_test/1,
+    create_file_at_path_with_mode_and_posix_permissions_test/1
 ]).
 
 %% @TODO VFS-8976 - test with update_existing=true option
@@ -39,7 +40,8 @@ all() -> [
     create_file_test,
     create_file_at_path_test,
     update_file_content_test,
-    create_file_at_path_with_create_parents_in_parallel_test
+    create_file_at_path_with_create_parents_in_parallel_test,
+    create_file_at_path_with_mode_and_posix_permissions_test
 ].
 
 
@@ -211,14 +213,7 @@ build_create_file_validate_call_fun(MemRef, SpaceOwnerId) ->
         % user not being space owner
         IsContentWriteForbidden = Type == <<"REG">> andalso Mode == <<"0544">> andalso ShouldResultInWrite,
 
-        % Missing parent dirs are created with the mode parameter (posixPermissions is
-        % not applied to them), so when it forbids write access nothing can be created
-        % inside the first of them by any user not being space owner
-        % TODO VFS-14003 remove once parent dirs are created with default permissions
-        IsParentDirWriteForbidden = maps:get(<<"mode">>, Data, undefined) == <<"0544">> andalso
-            maps:get(<<"path">>, Data, undefined) == nonexistent_path_with_create_parents_flag_placeholder,
-
-        case (IsContentWriteForbidden orelse IsParentDirWriteForbidden) andalso UserId /= SpaceOwnerId of
+        case IsContentWriteForbidden andalso UserId /= SpaceOwnerId of
             true ->
                 ?assertEqual(?HTTP_403_FORBIDDEN, RespCode),
                 ?assertEqual(?REST_ERROR(?ERR_POSIX(?EACCES)), RespBody),
@@ -516,6 +511,21 @@ build_rest_create_file_at_path_verify_fun(MemRef, Providers) ->
                         )
                     end, Providers),
 
+                    case maps:get(<<"path">>, Data, undefined) of
+                        nonexistent_path_with_create_parents_flag_placeholder ->
+                            % the requested permissions go to the created file only
+                            {ok, #file_attr{parent_guid = ParentGuid}} = file_test_utils:get_attrs(TestNode, FileGuid),
+                            lists:foreach(fun(Provider) ->
+                                ?assertMatch(
+                                    {ok, #file_attr{mode = ?DEFAULT_DIR_PERMS}},
+                                    file_test_utils:get_attrs(Provider, ParentGuid),
+                                    ?ATTEMPTS
+                                )
+                            end, Providers);
+                        _ ->
+                            ok
+                    end,
+
                     case ExpType of
                         ?REGULAR_FILE_TYPE ->
                             verify_file_content_update(
@@ -563,6 +573,34 @@ create_file_at_path_with_create_parents_in_parallel_test(_Config) ->
     lists_utils:pforeach(fun(_) ->
         ?assertMatch({ok, 201, _, _}, rest_test_utils:request(krakow, RestPathWithParams, put, HeadersWithAuth, <<>>))
     end, lists:seq(1, 100)).
+
+
+create_file_at_path_with_mode_and_posix_permissions_test(_Config) ->
+    SpaceId = oct_background:get_space_id(space_krk_par),
+    {ok, SpaceObjectId} = file_id:guid_to_objectid(space_dir:guid(SpaceId)),
+    RelativePath = filename:join([generator:gen_name(), generator:gen_name(), generator:gen_name()]),
+    RestPath = str_utils:join_as_binaries([<<"data">>, SpaceObjectId, <<"path">>, RelativePath], <<"/">>),
+    RestPathWithParams = http_utils:append_url_parameters(RestPath, #{
+        <<"create_parents">> => true,
+        <<"mode">> => <<"0544">>,
+        <<"posixPermissions">> => <<"0750">>
+    }),
+    % a member who isn't the space owner, so that the parents' permissions apply to it
+    HeadersWithAuth = [rest_test_utils:user_token_header(oct_background:get_user_access_token(user3))],
+
+    {ok, _, _, RespBody} = ?assertMatch(
+        {ok, ?HTTP_201_CREATED, _, _},
+        rest_test_utils:request(krakow, RestPathWithParams, put, HeadersWithAuth, <<>>)
+    ),
+    #{<<"fileId">> := FileObjectId} = json_utils:decode(RespBody),
+    {ok, FileGuid} = file_id:objectid_to_guid(FileObjectId),
+
+    Node = oct_background:get_random_provider_node(krakow),
+    {ok, #file_attr{mode = FileMode, parent_guid = ParentGuid}} = file_test_utils:get_attrs(Node, FileGuid),
+    {ok, #file_attr{mode = ParentMode, parent_guid = GrandparentGuid}} = file_test_utils:get_attrs(Node, ParentGuid),
+    {ok, #file_attr{mode = GrandparentMode}} = file_test_utils:get_attrs(Node, GrandparentGuid),
+    % posixPermissions wins over mode, and the parents get the default permissions
+    ?assertEqual({8#750, ?DEFAULT_DIR_PERMS, ?DEFAULT_DIR_PERMS}, {FileMode, ParentMode, GrandparentMode}).
 
 
 update_file_content_test(_Config) ->

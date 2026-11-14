@@ -390,7 +390,6 @@ resolve_target_file(#op_req{
     data = Data
 }) ->
     PathInfo = maps:get(path, Data, []),
-    Mode = maps:get(<<"mode">>, Data, ?DEFAULT_DIR_MODE),
     CreateDirs = maps:get(<<"create_parents">>, Data, ?DEFAULT_CREATE_PARENTS_FLAG),
 
     FilePath = case Operation of
@@ -400,7 +399,8 @@ resolve_target_file(#op_req{
 
     Result = case {Operation, CreateDirs} of
         {create, true} ->
-            lfm:ensure_dir(SessionId, BaseDirGuid, FilePath, Mode);
+            % the requested permissions go to the created file only, as in `mkdir -p -m`
+            lfm:ensure_dir(SessionId, BaseDirGuid, FilePath, ?DEFAULT_DIR_PERMS);
         _ ->
             lfm:resolve_guid_by_relative_path(SessionId, BaseDirGuid, FilePath)
     end,

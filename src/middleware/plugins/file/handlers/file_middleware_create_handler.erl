@@ -111,7 +111,8 @@ data_spec(#gri{aspect = attrs}, _) ->
             id => {binary, guid}
         },
         at_least_one => #{
-            % WARNING: onedatafilerestclient relies on `mode` field, do not remove before changing it there
+            % a deprecated alias of posixPermissions, which released onedatafilerestclient
+            % versions send: removed in 27.0
             <<"mode">> => {binary, ModeCheckFun(<<"mode">>)},
             <<"posixPermissions">> => {binary, ModeCheckFun(<<"posixPermissions">>)}
         }
