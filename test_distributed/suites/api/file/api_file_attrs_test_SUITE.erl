@@ -816,16 +816,16 @@ set_mode_data_spec() ->
             <<"posixPermissions">> => [<<"0000">>, <<"0707">>]
         },
         bad_values = [
-            {<<"mode">>, true, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"integer">>, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"0888">>, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"888">>, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"77777">>, ?ERR_BAD_VALUE_NOT_IN_RANGE(<<"mode">>, 0, 8#1777)},
-            {<<"posixPermissions">>, true, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"integer">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"0888">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"888">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"77777">>, ?ERR_BAD_VALUE_NOT_IN_RANGE(<<"posixPermissions">>, 0, 8#1777)}
+            {<<"mode">>, true, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"integer">>, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"0888">>, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"888">>, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"77777">>, ?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(<<"mode">>, <<"0">>, <<"1777">>)},
+            {<<"posixPermissions">>, true, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"integer">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"0888">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"888">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"77777">>, ?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(<<"posixPermissions">>, <<"0">>, <<"1777">>)}
         ]
     }.
 

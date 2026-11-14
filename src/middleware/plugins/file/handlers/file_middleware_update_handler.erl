@@ -22,6 +22,9 @@
 -include("modules/logical_file_manager/lfm.hrl").
 
 
+-define(MAX_POSIX_PERMS_WITHOUT_STICKY_BIT, 8#777).
+
+
 %% middleware_router callbacks
 -export([assert_operation_supported/2]).
 
@@ -51,15 +54,10 @@ data_spec(#op_req{gri = #gri{aspect = instance}}) ->
     
     #{required => #{
         id => {binary, guid},
-        ModeParam => {binary, fun(Mode) ->
-            try binary_to_integer(Mode, 8) of
-                ValidMode when ValidMode >= 0 andalso ValidMode =< 8#777 ->
-                    {true, ValidMode};
-                _ ->
-                    throw(?ERR_BAD_VALUE_NOT_IN_RANGE(?err_ctx(), ModeParam, 0, 8#777))
-            catch _:_ ->
-                throw(?ERR_BAD_VALUE_INTEGER(?err_ctx(), ModeParam))
-            end
+        ModeParam => {binary, fun(Value) ->
+            {true, middleware_utils:decode_posix_permissions(
+                Value, ModeParam, ?MAX_POSIX_PERMS_WITHOUT_STICKY_BIT
+            )}
         end}
     }};
 

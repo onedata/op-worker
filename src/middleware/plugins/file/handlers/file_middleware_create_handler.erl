@@ -100,16 +100,9 @@ data_spec(#gri{aspect = object_id}, _) ->
     undefined;
 
 data_spec(#gri{aspect = attrs}, _) ->
-    ModeCheckFun = fun(ModeParam) -> 
-        fun(Mode) ->
-            try binary_to_integer(Mode, 8) of
-                ValidMode when ValidMode >= 0 andalso ValidMode =< 8#1777 ->
-                    {true, ValidMode};
-                _ ->
-                    throw(?ERR_BAD_VALUE_NOT_IN_RANGE(?err_ctx(), ModeParam, 0, 8#1777))
-            catch _:_ ->
-                throw(?ERR_BAD_VALUE_INTEGER(?err_ctx(), ModeParam))
-            end
+    ModeCheckFun = fun(ModeParam) ->
+        fun(Value) ->
+            {true, middleware_utils:decode_posix_permissions(Value, ModeParam, ?MAX_POSIX_PERMS)}
         end
     end,
 
