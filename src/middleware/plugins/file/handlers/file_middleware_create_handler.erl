@@ -111,8 +111,8 @@ data_spec(#gri{aspect = attrs}, _) ->
             id => {binary, guid}
         },
         at_least_one => #{
-            % a deprecated alias of posixPermissions, which released onedatafilerestclient
-            % versions send: removed in 27.0
+            % a deprecated alias of posixPermissions, sent by the released
+            % onedatafilerestclient versions; to be removed from this API in 27.0
             <<"mode">> => {binary, ModeCheckFun(<<"mode">>)},
             <<"posixPermissions">> => {binary, ModeCheckFun(<<"posixPermissions">>)}
         }
