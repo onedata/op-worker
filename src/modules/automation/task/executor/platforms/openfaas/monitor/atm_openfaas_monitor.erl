@@ -257,7 +257,7 @@ log_status_change(PreviousStatus, healthy) ->
         _ -> ?notice("OpenFaaS service is healthy again (previous status: ~w)", [PreviousStatus])
     end;
 log_status_change(_PreviousStatus, unhealthy) ->
-    ?warning("OpenFaaS service is unhealthy (its health check responds with an error)");
+    ?critical("OpenFaaS service is unhealthy (its health check responds with an error)");
 log_status_change(_PreviousStatus, _NewStatus) ->
     % unreachable is logged by the status check itself
     ok.
