@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Michal Stanisz
-%%% @copyright (C) 2021 ACK CYFRONET AGH
+%%% @copyright (C) 2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -69,8 +69,10 @@
 %%% API
 %%%===================================================================
 
--spec run(id(), [lfm_attrs:file_attributes()], session:id(), boolean(), cowboy_req:req()) -> 
-    ok | {error, term()}.
+%% The response headers are sent before these functions are called, so a
+%% failure aborts the stream (http_download_utils:abort_stream/2).
+-spec run(id(), [lfm_attrs:file_attributes()], session:id(), boolean(), cowboy_req:req()) ->
+    ok | no_return().
 run(BulkDownloadId, FileAttrsList, SessionId, FollowSymlinks, CowboyReq) ->
     Conn = self(),
     NextTraverseIncarnation = case bulk_download_task:get_main_pid(BulkDownloadId) of
@@ -79,9 +81,15 @@ run(BulkDownloadId, FileAttrsList, SessionId, FollowSymlinks, CowboyReq) ->
         {ok, Pid} -> bulk_download_main_process:abort(Pid) + 1;
         _ -> 0
     end,
-    {ok, MainPid} = bulk_download_main_process:start(
-        BulkDownloadId, FileAttrsList, SessionId, Conn, FollowSymlinks, NextTraverseIncarnation),
-    data_streaming_loop(BulkDownloadId, MainPid, CowboyReq).
+    case bulk_download_main_process:start(
+        BulkDownloadId, FileAttrsList, SessionId, Conn, FollowSymlinks, NextTraverseIncarnation
+    ) of
+        {ok, MainPid} ->
+            data_streaming_loop(BulkDownloadId, MainPid, monitor(process, MainPid), CowboyReq);
+        {error, _} = Error ->
+            ?warning("Bulk download ~ts failed to start: ~tp", [BulkDownloadId, Error]),
+            http_download_utils:abort_stream(CowboyReq, Error)
+    end.
     
 
 -spec find_started_for_code(id()) -> {ok, session:id()} | error.
@@ -102,14 +110,16 @@ is_offset_allowed(BulkDownloadId, Offset) ->
     end.
 
 
--spec continue(id(), non_neg_integer(), cowboy_req:req()) -> ok | error.
+-spec continue(id(), non_neg_integer(), cowboy_req:req()) -> ok | no_return().
 continue(BulkDownloadId, Offset, CowboyReq) ->
     case bulk_download_task:get_main_pid(BulkDownloadId) of
         {ok, MainPid} ->
+            MonitorRef = monitor(process, MainPid),
             bulk_download_main_process:resume(MainPid, Offset),
-            data_streaming_loop(BulkDownloadId, MainPid, CowboyReq);
-        _ ->
-            error
+            data_streaming_loop(BulkDownloadId, MainPid, MonitorRef, CowboyReq);
+        {error, _} = Error ->
+            ?warning("Bulk download ~ts can't be resumed: ~tp", [BulkDownloadId, Error]),
+            http_download_utils:abort_stream(CowboyReq, Error)
     end.
 
 
@@ -118,26 +128,28 @@ continue(BulkDownloadId, Offset, CowboyReq) ->
 %%%===================================================================
 
 %% @private
--spec data_streaming_loop(id(), pid(), cowboy_req:req()) -> ok | error.
-data_streaming_loop(BulkDownloadId, MainPid, CowboyReq) ->
+-spec data_streaming_loop(id(), pid(), reference(), cowboy_req:req()) -> ok | no_return().
+data_streaming_loop(BulkDownloadId, MainPid, MonitorRef, CowboyReq) ->
     receive
         ?MSG_DATA_CHUNK(Data, SendRetryDelay) ->
             % TODO VFS-6597 - after cowboy update to at least ver 2.7 send bytes directly from main process
             % when resending unreceived data chunk can be very large, so ensure it is sent in smaller chunks
             NewDelay = send_in_chunks(Data, CowboyReq, SendRetryDelay),
             bulk_download_main_process:report_data_sent(MainPid, NewDelay),
-            data_streaming_loop(BulkDownloadId, MainPid, CowboyReq);
+            data_streaming_loop(BulkDownloadId, MainPid, MonitorRef, CowboyReq);
         ?MSG_ERROR ->
-            error;
+            % the main process has logged why
+            http_download_utils:abort_stream(CowboyReq, resume_refused);
         ?MSG_DONE ->
-            ok
-    after ?LOOP_TIMEOUT ->
-        case is_process_alive(MainPid) of
-            true -> data_streaming_loop(BulkDownloadId, MainPid, CowboyReq);
-            false -> 
-                ?error("Process ~tp unexpectedly finished. Bulk download ~tp will fail.", [MainPid, BulkDownloadId]),
-                error(?ERR_INTERNAL_SERVER_ERROR(?err_ctx(), undefined))
-        end
+            demonitor(MonitorRef, [flush]),
+            ok;
+        {'DOWN', MonitorRef, process, MainPid, {shutdown, _} = Reason} ->
+            % the main process has logged why, if it failed
+            http_download_utils:abort_stream(CowboyReq, Reason);
+        {'DOWN', MonitorRef, process, MainPid, Reason} ->
+            ?error("Process ~tp of bulk download ~ts ended unexpectedly: ~tp",
+                [MainPid, BulkDownloadId, Reason]),
+            http_download_utils:abort_stream(CowboyReq, Reason)
     end.
 
 
