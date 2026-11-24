@@ -330,7 +330,7 @@ handle_references_list_changes(Guid, AddedReferences, RemovedReferences) ->
         }, infinity}
     end, #reference_list_changes{}),
 
-    % % @TODO VFS-12134 do it on some persistent process, so it can be restarted after provider stoppage
+    % % @TODO VFS-12199 do it on some persistent process, so it can be restarted after provider stoppage
     spawn(fun() ->
         replica_synchronizer:apply(FileCtx, fun() ->
             ReferenceListChanges = node_cache:get({?MODULE, Uuid}, #reference_list_changes{}),
@@ -363,7 +363,11 @@ handle_references_list_changes(Guid, AddedReferences, RemovedReferences) ->
                                 end;
                             false ->
                                 ok
-                        end
+                        end;
+                    undefined ->
+                        % the location was deleted after the size summary was prepared - its deletion
+                        % accounts the sizes on its own
+                        ok
                 end
             end)),
 
@@ -390,9 +394,10 @@ handle_references_list_changes(Guid, AddedReferences, RemovedReferences) ->
 on_opened_file_delete(FileCtx, TmpLinkUuid) ->
     ReferencedFileCtx = file_ctx:ensure_based_on_referenced_guid(FileCtx),
     SpaceId = file_ctx:get_space_id_const(FileCtx),
+    FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
     ?IGNORE_LOCATION_MISSING(?FLUSH(begin
         {FileSizes, _} = file_ctx:prepare_file_size_summary(ReferencedFileCtx, throw_on_missing_location),
-        {ok, MainRef} = fslogic_location:get_main_hardlink(file_ctx:get_logical_uuid_const(FileCtx)),
+        MainRef = resolve_main_hardlink(FileUuid, FileUuid),
         {ok, _} = fslogic_location:set_main_hardlink(TmpLinkUuid),
         update_using_size_summary(file_id:pack_guid(MainRef, SpaceId), FileSizes, true, subtract),
         ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(TmpLinkUuid, SpaceId), ?MODULE,
@@ -537,9 +542,9 @@ get_ctx() ->
 %% file's local file_location. A file that has no local location document has no recorded
 %% main hardlink - the location of a file being created is not there yet, and the one of a
 %% file being deleted is already gone - and the size is then accounted to FallbackRef.
-%% NOTE: must not raise. Both callers run where an exception takes a long lived process
-%% down with it, report_physical_size_changed/3 inside the replica synchronizer of the
-%% file itself; an approximate statistic is by far the lesser of the two outcomes.
+%% NOTE: must not raise. report_virtual_size_changed/3 and report_physical_size_changed/3 run where
+%% an exception takes a long lived process down with it, report_physical_size_changed/3 inside the
+%% replica synchronizer of the file itself; an approximate statistic is by far the lesser of the two outcomes.
 %% @end
 %%--------------------------------------------------------------------
 -spec resolve_main_hardlink(file_meta:uuid(), FallbackRef :: file_meta:uuid()) ->
@@ -581,20 +586,9 @@ init_existing_child(Guid, #document{key = Uuid} = Doc) ->
                     {?LINK_TYPE, ?OPENED_DELETED_FILE_LINK_PATTERN} -> % Hardlink of deleted opened file
                         (init_reg_file(Guid))#{?LOGICAL_SIZE => 0};
                     {?LINK_TYPE, _} -> % Standard hardlink
-                        case fslogic_location:get_main_hardlink(fslogic_file_id:ensure_referenced_uuid(Uuid)) of
-                            {ok, Uuid} ->
-                                init_reg_file(Guid); % Referenced file_meta is deleted - first hardlink is counted as file
-                            {ok, MainHardlinkUuid} ->
-                                case file_meta:exists(MainHardlinkUuid) of
-                                    true ->
-                                        init_hardlink(Guid);
-                                    false ->
-                                        % can happen after provider upgrade to 22.02.1 - main hardlink is set to referenced
-                                        % file uuid, however it could be already deleted and this is handled here
-                                        % @TODO VFS-12134 remove when no longer needed
-                                        {ok, _} = fslogic_location:set_main_hardlink(Uuid),
-                                        init_reg_file(Guid)
-                                end
+                        case ensure_main_hardlink_among_references(Uuid) of
+                            Uuid -> init_reg_file(Guid);
+                            _ -> init_hardlink(Guid)
                         end;
                     _ ->
                         % Symlinks are counted with size 0
@@ -605,6 +599,33 @@ init_existing_child(Guid, #document{key = Uuid} = Doc) ->
                 Error:Reason:Stacktrace ->
                     handle_init_error(Guid, Error, Reason, Stacktrace),
                     #{?REG_FILE_AND_LINK_COUNT => 1, ?FILE_ERROR_COUNT => 1}
+            end
+    end.
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% Returns the main hardlink of the file referenced by HardlinkUuid. A main hardlink that is not among the
+%% references (e.g. the deleted file itself, left by file_location:upgrade_record/2) is replaced with the
+%% head of the references. All references share the location of the referenced file, so the first of them
+%% initialized repairs it for all of them.
+%% @end
+%%--------------------------------------------------------------------
+-spec ensure_main_hardlink_among_references(file_meta:uuid()) -> file_meta:uuid().
+ensure_main_hardlink_among_references(HardlinkUuid) ->
+    {ok, MainHardlinkUuid} = fslogic_location:get_main_hardlink(HardlinkUuid),
+    [FirstReference | _] = References = get_conflict_protected_reference_list(HardlinkUuid, other),
+    case lists:member(MainHardlinkUuid, References) of
+        true ->
+            MainHardlinkUuid;
+        false ->
+            case fslogic_location:replace_main_hardlink(MainHardlinkUuid, FirstReference) of
+                {ok, _} ->
+                    FirstReference;
+                {error, main_hardlink_changed} ->
+                    {ok, CurrentMainHardlinkUuid} = fslogic_location:get_main_hardlink(HardlinkUuid),
+                    CurrentMainHardlinkUuid
             end
     end.
 
@@ -838,8 +859,10 @@ get_conflict_protected_reference_list(Uuid, UpdateReason) ->
             [Uuid] % Storage import creates location before file_meta
     end,
 
+    % changes are cached under the referenced uuid (see handle_references_list_changes/3),
+    % while Uuid may be the uuid of a hardlink (the main hardlink of a file_location)
     #reference_list_changes{added = Added, removed = Removed} =
-        node_cache:get({?MODULE, Uuid}, #reference_list_changes{}),
+        node_cache:get({?MODULE, fslogic_file_id:ensure_referenced_uuid(Uuid)}, #reference_list_changes{}),
     case (ReferencesList ++ Removed) -- Added of
         [] ->
             case UpdateReason of

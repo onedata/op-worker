@@ -65,34 +65,15 @@ on_file_location_change(FileCtx, ChangedLocationDoc = #document{
                 FileCtx3 = file_ctx:set_is_dir(FileCtx2, false),
                 case fslogic_cache:get_doc_including_deleted(file_location:local_id(file_ctx:get_logical_uuid_const(FileCtx3))) of
                     {error, not_found} ->
-                        % If stats are enabled, force creation of local file_location doc
-                        % and call the procedure again so that it triggers update_local_location_replica
-                        % that internally emits events and reconciles QoS. Otherwise, do not create the
-                        % location but still emit events and reconcile QoS.
-                        % TODO VFS-8962 - fix getting file distribution in tests not to differentiate
-                        % spaces with enabled and disabled stats
-                        case dir_stats_service_state:is_active(SpaceId) of
+                        case is_deleted_without_references(FileCtx3) of
                             true ->
-                                try
-                                    case fslogic_location:create_doc(FileCtx3, false, false, QoSCheckSizeLimit, true) of
-                                        {{ok, #file_location{size = CreatedSize}}, FileCtx5} ->
-                                            fslogic_event_emitter:emit_file_attr_changed_with_replication_status(
-                                                FileCtx5, true, []),
-                                            on_file_location_change(FileCtx5, ChangedLocationDoc, CreatedSize);
-                                        {{error, already_exists}, FileCtx5} ->
-                                            fslogic_event_emitter:emit_file_attr_changed_with_replication_status(
-                                                FileCtx5, true, []),
-                                            on_file_location_change(FileCtx5, ChangedLocationDoc, 0)
-                                    end
-                                catch
-                                    throw:{error, ?MISSING_FILE_META(MissingUuid)}  ->
-                                        ?debug("~tp file_meta_missing: ~tp", [?FUNCTION_NAME, MissingUuid]),
-                                        file_meta_posthooks:add_hook(?MISSING_FILE_META(MissingUuid), generator:gen_name(),
-                                            SpaceId, ?MODULE, ?FUNCTION_NAME, [FileCtx, ChangedLocationDoc])
-                                end;
+                                % the remote deletion of this file has already been handled here while it had
+                                % no local location, so there was nothing to delete and no deleted location doc
+                                % stops this one from being created
+                                ok;
                             false ->
-                                ok = fslogic_event_emitter:emit_file_attr_changed_with_replication_status(FileCtx3, true, []),
-                                qos_logic:reconcile_qos(FileCtx)
+                                create_local_location_or_notify(
+                                    FileCtx, FileCtx3, ChangedLocationDoc, SpaceId, QoSCheckSizeLimit)
                         end;
                     #document{deleted = true} ->
                         ok;
@@ -129,6 +110,51 @@ decode_file_meta_posthook_args(on_file_location_change, EncodedArgs) ->
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
+
+%% @private
+-spec create_local_location_or_notify(file_ctx:ctx(), file_ctx:ctx(), file_location:doc(), od_space:id(),
+    non_neg_integer()) -> ok | {error, term()}.
+create_local_location_or_notify(FileCtx, FileCtx3, ChangedLocationDoc, SpaceId, QoSCheckSizeLimit) ->
+    % If stats are enabled, force creation of local file_location doc
+    % and call the procedure again so that it triggers update_local_location_replica
+    % that internally emits events and reconciles QoS. Otherwise, do not create the
+    % location but still emit events and reconcile QoS.
+    % TODO VFS-8962 - fix getting file distribution in tests not to differentiate
+    % spaces with enabled and disabled stats
+    case dir_stats_service_state:is_active(SpaceId) of
+        true ->
+            try
+                case fslogic_location:create_doc(FileCtx3, false, false, QoSCheckSizeLimit, true) of
+                    {{ok, #file_location{size = CreatedSize}}, FileCtx5} ->
+                        fslogic_event_emitter:emit_file_attr_changed_with_replication_status(
+                            FileCtx5, true, []),
+                        on_file_location_change(FileCtx5, ChangedLocationDoc, CreatedSize);
+                    {{error, already_exists}, FileCtx5} ->
+                        fslogic_event_emitter:emit_file_attr_changed_with_replication_status(
+                            FileCtx5, true, []),
+                        on_file_location_change(FileCtx5, ChangedLocationDoc, 0)
+                end
+            catch
+                throw:{error, ?MISSING_FILE_META(MissingUuid)}  ->
+                    ?debug("~tp file_meta_missing: ~tp", [on_file_location_change, MissingUuid]),
+                    file_meta_posthooks:add_hook(?MISSING_FILE_META(MissingUuid), generator:gen_name(),
+                        SpaceId, ?MODULE, on_file_location_change, [FileCtx, ChangedLocationDoc])
+            end;
+        false ->
+            ok = fslogic_event_emitter:emit_file_attr_changed_with_replication_status(FileCtx3, true, []),
+            qos_logic:reconcile_qos(FileCtx)
+    end.
+
+%% @private
+-spec is_deleted_without_references(file_ctx:ctx()) -> boolean().
+is_deleted_without_references(FileCtx) ->
+    case file_ctx:get_and_cache_file_doc_including_deleted(FileCtx) of
+        {#document{} = FileDoc, _} ->
+            file_meta:is_deleted(FileDoc) andalso
+                file_meta_hardlinks:inspect_references(FileDoc) =:= no_references_left;
+        {error, _} ->
+            false
+    end.
 
 %%--------------------------------------------------------------------
 %% @private

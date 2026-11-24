@@ -21,7 +21,7 @@
 -export([create_doc/4, create_doc/5, is_file_created/2, mark_file_created/3]).
 -export([create_imported_file_doc/7, update_imported_file_doc/2]).
 -export([get_local_blocks_and_fill_location_gaps/4, fill_location_gaps/5]).
--export([set_main_hardlink/1, get_main_hardlink/1]).
+-export([set_main_hardlink/1, replace_main_hardlink/2, get_main_hardlink/1]).
 
 %%%===================================================================
 %%% API
@@ -192,6 +192,26 @@ set_main_hardlink(HardlinkUuid) ->
         fun(FileLocation = #file_location{}) ->
             {ok, FileLocation#file_location{
                 main_hardlink_uuid = HardlinkUuid}}
+        end, false).
+
+
+%%--------------------------------------------------------------------
+%% @doc
+%% Sets NewMainHardlinkUuid as the main hardlink only if the current one is still ExpectedMainHardlinkUuid.
+%% @end
+%%--------------------------------------------------------------------
+-spec replace_main_hardlink(file_meta:uuid(), file_meta:uuid()) ->
+    {ok, file_location:doc()} | {error, main_hardlink_changed} | {error, term()}.
+replace_main_hardlink(ExpectedMainHardlinkUuid, NewMainHardlinkUuid) ->
+    FileUuid = fslogic_file_id:ensure_referenced_uuid(NewMainHardlinkUuid),
+    FileLocationId = file_location:local_id(FileUuid),
+    fslogic_location_cache:update_location(FileUuid, FileLocationId,
+        fun
+            (#file_location{main_hardlink_uuid = CurrentMainHardlinkUuid} = FileLocation)
+                when CurrentMainHardlinkUuid =:= ExpectedMainHardlinkUuid ->
+                {ok, FileLocation#file_location{main_hardlink_uuid = NewMainHardlinkUuid}};
+            (#file_location{}) ->
+                {error, main_hardlink_changed}
         end, false).
 
 

@@ -30,6 +30,11 @@
 -export([
     dir_stats_collector_test/1,
     dir_stats_collector_hardlinks_test/1,
+    dir_stats_collector_hardlinks_concurrent_references_test/1,
+    dir_stats_collector_hardlinks_remote_deletion_race_test/1,
+    dir_stats_collector_hardlinks_stale_main_reinit_race_test/1,
+    dir_stats_collector_hardlinks_lost_reference_changes_test/1,
+    dir_stats_collector_remote_deletion_of_opened_file_test/1,
     dir_stats_collector_trash_test/1,
     transfer_after_enabling_stats_test/1,
     dir_stats_collector_parallel_write_test/1,
@@ -77,6 +82,11 @@
 -define(TEST_CASES, [
     dir_stats_collector_test,
     dir_stats_collector_hardlinks_test,
+    dir_stats_collector_hardlinks_concurrent_references_test,
+    dir_stats_collector_hardlinks_remote_deletion_race_test,
+    dir_stats_collector_hardlinks_stale_main_reinit_race_test,
+%%    dir_stats_collector_hardlinks_lost_reference_changes_test, % @TODO VFS-12199
+    dir_stats_collector_remote_deletion_of_opened_file_test,
     dir_stats_collector_trash_test,
     transfer_after_enabling_stats_test,
     dir_stats_collector_parallel_write_test,
@@ -1574,6 +1584,36 @@ dir_stats_collector_hardlinks_test(Config0) ->
     dir_stats_collector_test_base:multiprovider_hardlinks_test(Config).
 
 
+dir_stats_collector_hardlinks_concurrent_references_test(Config0) ->
+    UserId = <<"user1">>,
+    Config = multi_provider_file_ops_test_base:extend_config(Config0, UserId, {4, 2}, 60),
+    dir_stats_collector_test_base:multiprovider_hardlinks_concurrent_references_test(Config).
+
+
+dir_stats_collector_hardlinks_remote_deletion_race_test(Config0) ->
+    UserId = <<"user1">>,
+    Config = multi_provider_file_ops_test_base:extend_config(Config0, UserId, {4, 2}, 60),
+    dir_stats_collector_test_base:multiprovider_hardlinks_remote_deletion_race_test(Config).
+
+
+dir_stats_collector_hardlinks_stale_main_reinit_race_test(Config0) ->
+    UserId = <<"user1">>,
+    Config = multi_provider_file_ops_test_base:extend_config(Config0, UserId, {4, 2}, 60),
+    dir_stats_collector_test_base:multiprovider_hardlinks_stale_main_reinit_race_test(Config).
+
+
+dir_stats_collector_hardlinks_lost_reference_changes_test(Config0) ->
+    UserId = <<"user1">>,
+    Config = multi_provider_file_ops_test_base:extend_config(Config0, UserId, {4, 2}, 60),
+    dir_stats_collector_test_base:multiprovider_hardlinks_lost_reference_changes_test(Config).
+
+
+dir_stats_collector_remote_deletion_of_opened_file_test(Config0) ->
+    UserId = <<"user1">>,
+    Config = multi_provider_file_ops_test_base:extend_config(Config0, UserId, {4, 2}, 60),
+    dir_stats_collector_test_base:multiprovider_remote_deletion_of_opened_file_test(Config).
+
+
 dir_stats_collector_trash_test(Config0) ->
     UserId = <<"user1">>,
     Config = multi_provider_file_ops_test_base:extend_config(Config0, UserId, {4, 2}, 60),
@@ -1790,7 +1830,7 @@ init_per_suite(Config) ->
         initializer:mock_auth_manager(NewConfig),
         multi_provider_file_ops_test_base:init_env(NewConfig)
     end,
-    [{?LOAD_MODULES, [initializer, multi_provider_file_ops_test_base]}, {?ENV_UP_POSTHOOK, Posthook} | Config].
+    [{?LOAD_MODULES, [initializer, multi_provider_file_ops_test_base, dir_stats_collector_test_base, dbsync_test_utils]}, {?ENV_UP_POSTHOOK, Posthook} | Config].
 
 end_per_suite(Config) ->
     multi_provider_file_ops_test_base:teardown_env(Config),
@@ -1853,7 +1893,12 @@ init_per_testcase(Case, Config) when
         ?DEFAULT_CASE(Case), Config
     ));
 init_per_testcase(Case, Config) when
-    Case =:= dir_stats_collector_hardlinks_test
+    Case =:= dir_stats_collector_hardlinks_test;
+    Case =:= dir_stats_collector_hardlinks_concurrent_references_test;
+    Case =:= dir_stats_collector_hardlinks_remote_deletion_race_test;
+    Case =:= dir_stats_collector_hardlinks_stale_main_reinit_race_test;
+    Case =:= dir_stats_collector_hardlinks_lost_reference_changes_test;
+    Case =:= dir_stats_collector_remote_deletion_of_opened_file_test
 ->
     Workers = ?config(op_worker_nodes, Config),
     ok = test_utils:set_env(Workers, op_worker, dir_stats_collector_race_preventing_time, 1000),
@@ -1951,9 +1996,15 @@ end_per_testcase(Case, Config) when
     dir_stats_collector_test_base:teardown(Config),
     end_per_testcase(?DEFAULT_CASE(Case), Config);
 end_per_testcase(Case, Config) when
-    Case =:= dir_stats_collector_hardlinks_test
+    Case =:= dir_stats_collector_hardlinks_test;
+    Case =:= dir_stats_collector_hardlinks_concurrent_references_test;
+    Case =:= dir_stats_collector_hardlinks_remote_deletion_race_test;
+    Case =:= dir_stats_collector_hardlinks_stale_main_reinit_race_test;
+    Case =:= dir_stats_collector_hardlinks_lost_reference_changes_test;
+    Case =:= dir_stats_collector_remote_deletion_of_opened_file_test
 ->
     Workers = ?config(op_worker_nodes, Config),
+    test_utils:mock_unload(Workers, [dbsync_changes, replica_synchronizer, fslogic_location]),
     ok = test_utils:set_env(Workers, op_worker, dir_stats_collector_race_preventing_time, 30000),
     dir_stats_collector_test_base:teardown(Config),
     end_per_testcase(?DEFAULT_CASE(Case), Config);

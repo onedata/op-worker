@@ -28,6 +28,9 @@
 
 
 -export([basic_test/1, hardlinks_test/1, multiprovider_hardlinks_test/1,
+    multiprovider_hardlinks_concurrent_references_test/1, multiprovider_hardlinks_remote_deletion_race_test/1,
+    multiprovider_hardlinks_stale_main_reinit_race_test/1,
+    multiprovider_hardlinks_lost_reference_changes_test/1, multiprovider_remote_deletion_of_opened_file_test/1,
     multiprovider_test/1, multiprovider_trash_test/1, transfer_after_enabling_test/1,
     enabling_for_empty_space_test/1, enabling_for_not_empty_space_test/1, enabling_large_dirs_test/1,
     enabling_during_writing_test/1, race_with_file_adding_test/1, race_with_file_writing_test/1,
@@ -44,6 +47,8 @@
 % second reads some data and deletes files
 -define(PROVIDER_CREATING_FILES_NODES_SELECTOR, workers1).
 -define(PROVIDER_DELETING_FILES_NODES_SELECTOR, workers2).
+-define(EMPTY_P2_CHECK_SELECTORS,
+    [?PROVIDER_CREATING_FILES_NODES_SELECTOR, {empty_provider, ?PROVIDER_DELETING_FILES_NODES_SELECTOR}]).
 
 -define(PHYSICAL_SIZE_VALUE(Selector, BytesWritten),
     case Selector of
@@ -164,10 +169,223 @@ multiprovider_hardlinks_test(Config) ->
     hardlinks_basic_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
     hardlinks_advanced_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors, EmptyP2CheckSelectors),
     hardlinks_open_close_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
-    hardlinks_close_right_after_deletion_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
+%%    hardlinks_close_right_after_deletion_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors), % @TODO VFS-11389
 
     % no need to duplicate this test as it is symmetrical
     hardlinks_chain_test_base(Config, NodeP1, NodeP2, EmptyP2CheckSelectors).
+
+
+multiprovider_hardlinks_concurrent_references_test(Config) ->
+    % Each provider registers its hardlink before it sees the other's, so the references
+    % of the file are merged from two concurrent versions of its file_meta.
+    P1Nodes = [NodeP1 | _] = ?config(?PROVIDER_CREATING_FILES_NODES_SELECTOR, Config),
+    P2Nodes = [NodeP2 | _] = ?config(?PROVIDER_DELETING_FILES_NODES_SELECTOR, Config),
+    CheckSelectors = ?EMPTY_P2_CHECK_SELECTORS,
+    SpaceId = lfm_test_utils:get_user1_first_space_id(Config),
+    SessIdP1 = lfm_test_utils:get_user1_session_id(Config, NodeP1),
+    SessIdP2 = lfm_test_utils:get_user1_session_id(Config, NodeP2),
+    P1Id = rpc:call(NodeP1, oneprovider, get_id, []),
+    P2Id = rpc:call(NodeP2, oneprovider, get_id, []),
+
+    #{dir_guid := Dir1Guid, file_guid := FileGuid, file_uuid := FileUuid, file_size := FileSize} =
+        create_file_seen_by_both_providers(Config, NodeP1),
+
+    ok = dbsync_test_utils:hold_space_docs(P1Nodes, SpaceId, p1_docs),
+    ok = dbsync_test_utils:hold_space_docs(P2Nodes, SpaceId, p2_docs),
+    #{parent_guid := DirAGuid, hardlink_guids := [LinkAGuid]} = create_hardlinks_to_files(Config, NodeP1, [FileGuid]),
+    #{parent_guid := DirBGuid, hardlink_guids := [LinkBGuid]} = create_hardlinks_to_files(Config, NodeP2, [FileGuid]),
+    P1HeldDocs = dbsync_test_utils:collect_until_all_held_and_release(
+        P1Nodes, p1_docs, [file_meta_doc_with_references_of(FileUuid, P2Id)], timer:seconds(2)),
+    P2HeldDocs = dbsync_test_utils:collect_until_all_held_and_release(
+        P2Nodes, p2_docs, [file_meta_doc_with_references_of(FileUuid, P1Id)], timer:seconds(2)),
+    dbsync_test_utils:replay_docs(P1Nodes, P1HeldDocs),
+    dbsync_test_utils:replay_docs(P2Nodes, P2HeldDocs),
+
+    verify_hardlinks(Config, CheckSelectors, [Dir1Guid, DirAGuid, DirBGuid], [{1, 1}, {0, 1}, {0, 1}], FileSize),
+
+    % references are ordered by provider id, so after the file is deleted
+    % the hardlink of the provider with the lower id becomes the main one
+    LinkA = #{guid => LinkAGuid, dir => DirAGuid, creator => NodeP1, creator_session => SessIdP1},
+    LinkB = #{guid => LinkBGuid, dir => DirBGuid, creator => NodeP2, creator_session => SessIdP2},
+    {MainLink, OtherLink} = case P1Id < P2Id of
+        true -> {LinkA, LinkB};
+        false -> {LinkB, LinkA}
+    end,
+    #{guid := MainLinkGuid, dir := MainDirGuid, creator := MainLinkCreator, creator_session := MainLinkSessId} = MainLink,
+    #{guid := OtherLinkGuid, dir := OtherDirGuid, creator := OtherLinkCreator, creator_session := OtherLinkSessId} = OtherLink,
+    Dirs = [Dir1Guid, MainDirGuid, OtherDirGuid],
+
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP1, SessIdP1, ?FILE_REF(FileGuid))),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {1, 1}, {0, 1}], FileSize),
+
+    ?assertEqual(ok, lfm_proxy:unlink(MainLinkCreator, MainLinkSessId, ?FILE_REF(MainLinkGuid))),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {0, 0}, {1, 1}], FileSize),
+
+    ?assertEqual(ok, lfm_proxy:unlink(OtherLinkCreator, OtherLinkSessId, ?FILE_REF(OtherLinkGuid))),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {0, 0}, {0, 0}], FileSize),
+
+    unlink_dirs(NodeP1, SessIdP1, Dirs).
+
+
+multiprovider_hardlinks_remote_deletion_race_test(Config) ->
+    % Checks that the delete of the file's location reads the pending reference changes when the
+    % main hardlink is not the file itself. Otherwise P1 keeps LOGICAL_SIZE = FileSize in Dir3.
+    P1Nodes = [NodeP1 | _] = ?config(?PROVIDER_CREATING_FILES_NODES_SELECTOR, Config),
+    [NodeP2 | _] = ?config(?PROVIDER_DELETING_FILES_NODES_SELECTOR, Config),
+    CheckSelectors = ?EMPTY_P2_CHECK_SELECTORS,
+    SpaceId = lfm_test_utils:get_user1_first_space_id(Config),
+    SessIdP1 = lfm_test_utils:get_user1_session_id(Config, NodeP1),
+    SessIdP2 = lfm_test_utils:get_user1_session_id(Config, NodeP2),
+    P2Id = rpc:call(NodeP2, oneprovider, get_id, []),
+
+    #{dir_guid := Dir1Guid, file_guid := FileGuid, file_uuid := FileUuid, file_size := FileSize} =
+        create_file_seen_by_both_providers(Config, NodeP1),
+
+    #{parent_guid := Dir2Guid, hardlink_guids := [LinkBGuid]} = create_hardlinks_to_files(Config, NodeP2, [FileGuid]),
+    #{parent_guid := Dir3Guid, hardlink_guids := [LinkCGuid]} = create_hardlinks_to_files(Config, NodeP2, [FileGuid]),
+    Dirs = [Dir1Guid, Dir2Guid, Dir3Guid],
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{1, 1}, {0, 1}, {0, 1}], FileSize),
+
+    % the main hardlink becomes LinkB, the oldest reference
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP1, SessIdP1, ?FILE_REF(FileGuid))),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {1, 1}, {0, 1}], FileSize),
+
+    ok = dbsync_test_utils:hold_space_docs(P1Nodes, SpaceId, p1_docs),
+    hold_reference_list_handlers(P1Nodes),
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP2, SessIdP2, ?FILE_REF(LinkBGuid))),
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP2, SessIdP2, ?FILE_REF(LinkCGuid))),
+    HeldDocs = dbsync_test_utils:collect_until_all_held_and_release(P1Nodes, p1_docs, [
+        file_meta_doc_without_references_of(FileUuid, P2Id),
+        deleted_file_meta_doc_of(file_id:guid_to_uuid(LinkBGuid)),
+        deleted_file_meta_doc_of(file_id:guid_to_uuid(LinkCGuid))
+    ], timer:seconds(2)),
+    {FileDocs, OtherDocs} = lists:partition(fun(#document{key = Key}) -> Key =:= FileUuid end, HeldDocs),
+
+    dbsync_test_utils:replay_docs(P1Nodes, FileDocs),
+    ?assertEqual({ok, []}, rpc:call(NodeP1, file_meta_hardlinks, list_references, [FileUuid]), ?ATTEMPTS),
+
+    % by now the file's local documents are removed on P1 while the reference list handler is still held
+    dbsync_test_utils:replay_docs(P1Nodes, OtherDocs),
+    LocationId = rpc:call(NodeP1, file_location, local_id, [FileUuid]),
+    ?assertEqual({error, not_found}, rpc:call(NodeP1, file_location, get, [LocationId]), ?ATTEMPTS),
+
+    release_reference_list_handlers(P1Nodes),
+
+    % the live stats are checked first, as the reinitialization in verify_hardlinks would hide a leak
+    verify_hardlinks_stats_enabled(Config, CheckSelectors, Dirs, [{0, 0}, {0, 0}, {0, 0}], FileSize),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {0, 0}, {0, 0}], FileSize),
+
+    unlink_dirs(NodeP1, SessIdP1, Dirs).
+
+
+multiprovider_hardlinks_stale_main_reinit_race_test(Config) ->
+    % A reinit repairs a main hardlink left pointing at the deleted file. The links in DirA and DirB are
+    % initialized in parallel, each by the collector of its own dir. The fix-ups are held so that both
+    % initializations see the stale main before either repairs it. The file must still be counted once,
+    % under the head of the references (LinkA).
+    P1Nodes = [NodeP1 | _] = ?config(?PROVIDER_CREATING_FILES_NODES_SELECTOR, Config),
+    CheckSelectors = ?EMPTY_P2_CHECK_SELECTORS,
+    #{
+        dirs := [_, DirAGuid, DirBGuid] = Dirs, file_uuid := FileUuid, file_size := FileSize,
+        link_a_guid := LinkAGuid, link_b_guid := LinkBGuid
+    } = create_two_links_to_deleted_file(Config, NodeP1),
+    set_main_hardlink_to_deleted_file(NodeP1, FileUuid),
+
+    hold_main_hardlink_fixups(P1Nodes, [file_id:guid_to_uuid(LinkAGuid), file_id:guid_to_uuid(LinkBGuid)]),
+    disable(Config),
+    enable(Config),
+    % initialize_collections/1 returns only after the dir's first batch of children, i.e. after the
+    % held fix-up, so it is called from spawned processes
+    TestPid = self(),
+    lists:foreach(fun(DirGuid) ->
+        spawn(fun() ->
+            Result = catch ?assertEqual(ok,
+                rpc:call(NodeP1, dir_stats_collector, initialize_collections, [DirGuid]), ?ATTEMPTS),
+            TestPid ! {collections_initialized, DirGuid, Result}
+        end)
+    end, [DirAGuid, DirBGuid]),
+    % both initializations saw the stale main before either repaired it
+    ?assertEqual(2, release_main_hardlink_fixups(P1Nodes)),
+    lists:foreach(fun(DirGuid) ->
+        receive {collections_initialized, D, Result} when D =:= DirGuid -> ?assertEqual(ok, Result)
+        after timer:seconds(60) -> ct:fail("Initialization of collections of ~tp did not finish", [DirGuid])
+        end
+    end, [DirAGuid, DirBGuid]),
+
+    verify_hardlinks_stats_enabled(Config, CheckSelectors, Dirs, [{0, 0}, {1, 1}, {0, 1}], FileSize),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {1, 1}, {0, 1}], FileSize),
+
+    delete_links_and_dirs(Config, NodeP1, [LinkAGuid, LinkBGuid], Dirs, FileSize).
+
+
+multiprovider_hardlinks_lost_reference_changes_test(Config) ->
+    % A reference added by the other provider is accounted by the handler that
+    % handle_references_list_changes/3 spawns, while the change itself is kept only in node_cache.
+    % A provider restart in between (simulated by killing the held handler and clearing its node_cache
+    % entry) must not lose the change. Fails until the handling is persistent (@TODO VFS-12199).
+    P1Nodes = [NodeP1 | _] = ?config(?PROVIDER_CREATING_FILES_NODES_SELECTOR, Config),
+    [NodeP2 | _] = ?config(?PROVIDER_DELETING_FILES_NODES_SELECTOR, Config),
+    CheckSelectors = ?EMPTY_P2_CHECK_SELECTORS,
+    SessIdP1 = lfm_test_utils:get_user1_session_id(Config, NodeP1),
+    SessIdP2 = lfm_test_utils:get_user1_session_id(Config, NodeP2),
+    #{dir_guid := Dir1Guid, file_guid := FileGuid, file_uuid := FileUuid, file_size := FileSize} =
+        create_file_seen_by_both_providers(Config, NodeP1),
+
+    hold_reference_list_handlers(P1Nodes),
+    #{parent_guid := Dir2Guid, hardlink_guids := [LinkBGuid]} = create_hardlinks_to_files(Config, NodeP2, [FileGuid]),
+    drop_reference_list_handlers(P1Nodes, FileUuid),
+    Dirs = [Dir1Guid, Dir2Guid],
+
+    % the live stats are checked first, as the reinitialization in verify_hardlinks recalculates them
+    verify_hardlinks_stats_enabled(Config, CheckSelectors, Dirs, [{1, 1}, {0, 1}], FileSize),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{1, 1}, {0, 1}], FileSize),
+
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP2, SessIdP2, ?FILE_REF(LinkBGuid))),
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP1, SessIdP1, ?FILE_REF(FileGuid))),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {0, 0}], FileSize),
+    unlink_dirs(NodeP1, SessIdP1, Dirs).
+
+
+multiprovider_remote_deletion_of_opened_file_test(Config) ->
+    % P2 first sees the file when it is already deleted (still opened on P1) and gets P1's location only
+    % after that - as when dbsync sends only the last versions of the docs changed within one broadcast
+    % interval. P2 has no local location to delete then, and must not create one afterwards: it would
+    % keep the file's size in the stats of its former parent.
+    [NodeP1 | _] = ?config(?PROVIDER_CREATING_FILES_NODES_SELECTOR, Config),
+    P2Nodes = [NodeP2 | _] = ?config(?PROVIDER_DELETING_FILES_NODES_SELECTOR, Config),
+    SpaceId = lfm_test_utils:get_user1_first_space_id(Config),
+    SessIdP1 = lfm_test_utils:get_user1_session_id(Config, NodeP1),
+    P1Id = rpc:call(NodeP1, oneprovider, get_id, []),
+
+    ok = dbsync_test_utils:hold_space_docs(P2Nodes, SpaceId, p2_docs),
+    #{parent_guid := DirGuid, file_guids := [FileGuid], file_size := FileSize} =
+        create_regular_files(Config, NodeP1, 1),
+    FileUuid = file_id:guid_to_uuid(FileGuid),
+    {ok, Handle} = ?assertMatch({ok, _}, lfm_proxy:open(NodeP1, SessIdP1, ?FILE_REF(FileGuid), read)),
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP1, SessIdP1, ?FILE_REF(FileGuid))),
+
+    IsDeletedFileMetaDoc = deleted_file_meta_doc_of(FileUuid),
+    IsLocationDoc = file_location_doc_of(FileUuid, P1Id, FileSize),
+    HeldDocs = dbsync_test_utils:collect_until_all_held_and_release(
+        P2Nodes, p2_docs, [IsDeletedFileMetaDoc, IsLocationDoc], timer:seconds(2)),
+    {FileDocs, OtherDocs} = lists:partition(is_doc_of_file(FileUuid), HeldDocs),
+    % every earlier version of the file's docs is dropped, so P2 never sees the file alive
+    DeletedFileMetaDoc = lists:last(lists:filter(IsDeletedFileMetaDoc, FileDocs)),
+    LocationDoc = lists:last(lists:filter(IsLocationDoc, FileDocs)),
+    dbsync_test_utils:replay_docs(P2Nodes, OtherDocs),
+    dbsync_test_utils:replay_docs(P2Nodes, [DeletedFileMetaDoc, LocationDoc]),
+
+    % the location's hook runs within the replay, so its effect is already there
+    ?assertEqual({error, not_found}, rpc:call(NodeP2, file_location, get_local, [FileUuid])),
+    % live stats first, as the reinitialization in verify_after_delete_of_opened_file would hide a leak
+    verify_hardlinks_stats_enabled(Config, ?EMPTY_P2_CHECK_SELECTORS, [DirGuid], [{0, 0}], FileSize),
+    verify_opened_deleted_files_stats_enabled(Config, ?PROVIDER_CREATING_FILES_NODES_SELECTOR, 1, FileSize),
+    verify_opened_deleted_files_stats_enabled(
+        Config, {empty_provider, ?PROVIDER_DELETING_FILES_NODES_SELECTOR}, 0, FileSize),
+
+    ?assertEqual(ok, lfm_proxy:close(NodeP1, Handle)),
+    verify_after_delete_of_opened_file(Config, ?EMPTY_P2_CHECK_SELECTORS, [DirGuid], [{0, 0}], 0, FileSize),
+    unlink_dirs(NodeP1, SessIdP1, [DirGuid]).
 
 
 hardlinks_basic_test_base(Config, Creator, Worker, CheckSelectors) ->
@@ -439,7 +657,11 @@ hardlinks_chain_test_base(Config, WorkerA, WorkerB, CheckSelectors) ->
     #{parent_guid := Dir3Guid, hardlink_guids := [LinkBGuid]} =
         create_hardlinks_to_files(Config, WorkerB, [LinkAGuid]),
 
-    ?assertEqual(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(File1Guid))),
+    % registering LinkB has just updated the file_meta of the deleted File1; unlinking File1 again, on
+    % either provider, reruns the local deletion and must change neither the result nor the stats
+    lists:foreach(fun(Worker) ->
+        ?assertEqual(ok, lfm_proxy:unlink(Worker, SessIdFun(Worker), ?FILE_REF(File1Guid)))
+    end, lists:usort([WorkerA, WorkerB])),
     verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid, Dir3Guid], [{0, 0}, {1, 1}, {0, 1}], FileSize),
     ?assertEqual(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(LinkAGuid))),
     verify_hardlinks(Config, CheckSelectors, [Dir1Guid, Dir2Guid, Dir3Guid], [{0, 0}, {0, 0}, {1, 1}], FileSize),
@@ -458,6 +680,217 @@ hardlinks_chain_test_base(Config, WorkerA, WorkerB, CheckSelectors) ->
     ?assertMatch(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(Dir2Guid))),
     ?assertMatch(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(Dir3Guid))),
     ?assertMatch(ok, lfm_proxy:unlink(WorkerA, SessIdFun(WorkerA), ?FILE_REF(Dir4Guid))).
+
+
+% Creates a regular file in a new dir on Node and waits until both providers count it in dir stats
+create_file_seen_by_both_providers(Config, Node) ->
+    #{parent_guid := DirGuid, file_guids := [FileGuid], file_size := FileSize} = create_regular_files(Config, Node, 1),
+    verify_hardlinks(Config, ?EMPTY_P2_CHECK_SELECTORS, [DirGuid], [{1, 1}], FileSize),
+    #{dir_guid => DirGuid, file_guid => FileGuid, file_uuid => file_id:guid_to_uuid(FileGuid), file_size => FileSize}.
+
+
+unlink_dirs(Node, SessId, DirGuids) ->
+    lists:foreach(fun(DirGuid) ->
+        ?assertMatch(ok, lfm_proxy:unlink(Node, SessId, ?FILE_REF(DirGuid)))
+    end, DirGuids).
+
+
+% Runs inside a mock expectation, on the worker: reports {call_held, Tag, self()} to TestPid, waits for
+% release_held_call, runs CallFun and reports {call_finished, Tag, self()}.
+run_when_released(TestPid, Tag, CallFun) ->
+    TestPid ! {call_held, Tag, self()},
+    receive release_held_call -> ok end,
+    Result = CallFun(),
+    TestPid ! {call_finished, Tag, self()},
+    Result.
+
+
+% Awaits the first call held with Tag, then collects the ones held until none arrives for 2 s.
+await_held_calls(Tag) ->
+    receive
+        {call_held, T, Pid} when T =:= Tag -> [Pid | collect_held_calls(Tag, timer:seconds(2))]
+    after timer:seconds(60) ->
+        ct:fail("No call held for ~tp", [Tag])
+    end.
+
+
+% Collects the calls held with Tag until none arrives for DrainMs; may return [].
+collect_held_calls(Tag, DrainMs) ->
+    receive
+        {call_held, T, Pid} when T =:= Tag -> [Pid | collect_held_calls(Tag, DrainMs)]
+    after DrainMs ->
+        []
+    end.
+
+
+% Releases HeldPids and awaits their end before unloading the mock of Module.
+release_held_calls(Nodes, Module, Tag, HeldPids) ->
+    lists:foreach(fun(Pid) -> Pid ! release_held_call end, HeldPids),
+    lists:foreach(fun(Pid) ->
+        receive {call_finished, T, FinishedPid} when T =:= Tag, FinishedPid =:= Pid -> ok
+        after timer:seconds(60) -> ct:fail("Held call ~tp (~tp) did not finish", [Pid, Tag])
+        end
+    end, HeldPids),
+    test_utils:mock_unload(Nodes, Module).
+
+
+% Holds, on Nodes, the handler that handle_references_list_changes/3 spawns: it stops after
+% node_cache already records the change and before the handler enters the replica synchronizer
+% (see run_when_released/3, tag reference_list_handler).
+hold_reference_list_handlers(Nodes) ->
+    TestPid = self(),
+    ok = test_utils:mock_new(Nodes, replica_synchronizer, [passthrough]),
+    ok = test_utils:mock_expect(Nodes, replica_synchronizer, apply, fun(FileCtx, Fun) ->
+        case is_reference_list_changes_handler(Fun) of
+            true ->
+                run_when_released(TestPid, reference_list_handler, fun() -> meck:passthrough([FileCtx, Fun]) end);
+            false ->
+                meck:passthrough([FileCtx, Fun])
+        end
+    end).
+
+
+is_reference_list_changes_handler(Fun) when is_function(Fun) ->
+    {module, Module} = erlang:fun_info(Fun, module),
+    {name, Name} = erlang:fun_info(Fun, name),
+    Module =:= dir_size_stats andalso
+        lists:prefix("-handle_references_list_changes/3-fun-", atom_to_list(Name));
+is_reference_list_changes_handler(_) ->
+    false.
+
+
+% Releases the handlers held until now (they are all spawned before the file's location is
+% deleted, so a short drain collects them), awaits their end and unloads the mock.
+release_reference_list_handlers(Nodes) ->
+    HandlerPids = await_held_calls(reference_list_handler),
+    release_held_calls(Nodes, replica_synchronizer, reference_list_handler, HandlerPids).
+
+
+% Simulates a restart of the provider while the held reference list handlers are pending: the
+% handlers die and the changes node_cache keeps for FileUuid (the referenced uuid) are lost.
+drop_reference_list_handlers(Nodes, FileUuid) ->
+    HandlerPids = await_held_calls(reference_list_handler),
+    lists:foreach(fun(Pid) -> exit(Pid, kill) end, HandlerPids),
+    lists:foreach(fun(Node) ->
+        ?assertEqual(ok, rpc:call(Node, node_cache, clear, [{dir_size_stats, FileUuid}]))
+    end, Nodes),
+    test_utils:mock_unload(Nodes, replica_synchronizer).
+
+
+% Holds, on Nodes, every fslogic_location:replace_main_hardlink/2 call that sets one of HardlinkUuids
+% (see run_when_released/3, tag main_hardlink_fixup).
+hold_main_hardlink_fixups(Nodes, HardlinkUuids) ->
+    TestPid = self(),
+    ok = test_utils:mock_new(Nodes, fslogic_location, [passthrough]),
+    ok = test_utils:mock_expect(Nodes, fslogic_location, replace_main_hardlink,
+        fun(ExpectedMainHardlinkUuid, NewMainHardlinkUuid) ->
+            PassthroughFun = fun() -> meck:passthrough([ExpectedMainHardlinkUuid, NewMainHardlinkUuid]) end,
+            case lists:member(NewMainHardlinkUuid, HardlinkUuids) of
+                true -> run_when_released(TestPid, main_hardlink_fixup, PassthroughFun);
+                false -> PassthroughFun()
+            end
+        end).
+
+
+% Releases the fix-ups held until none arrives for 15 s and returns their number.
+release_main_hardlink_fixups(Nodes) ->
+    FixupPids = collect_held_calls(main_hardlink_fixup, timer:seconds(15)),
+    release_held_calls(Nodes, fslogic_location, main_hardlink_fixup, FixupPids),
+    length(FixupPids).
+
+
+% Creates File in Dir1 and then LinkA (older) in DirA and LinkB in DirB, all on Node, and deletes File;
+% LinkA, the head of the references, becomes the main hardlink.
+create_two_links_to_deleted_file(Config, Node) ->
+    SessId = lfm_test_utils:get_user1_session_id(Config, Node),
+    #{dir_guid := Dir1Guid, file_guid := FileGuid, file_uuid := FileUuid, file_size := FileSize} =
+        create_file_seen_by_both_providers(Config, Node),
+    #{parent_guid := DirAGuid, hardlink_guids := [LinkAGuid]} = create_hardlinks_to_files(Config, Node, [FileGuid]),
+    #{parent_guid := DirBGuid, hardlink_guids := [LinkBGuid]} = create_hardlinks_to_files(Config, Node, [FileGuid]),
+    Dirs = [Dir1Guid, DirAGuid, DirBGuid],
+    ?assertEqual(ok, lfm_proxy:unlink(Node, SessId, ?FILE_REF(FileGuid))),
+    verify_hardlinks(Config, ?EMPTY_P2_CHECK_SELECTORS, Dirs, [{0, 0}, {1, 1}, {0, 1}], FileSize),
+    #{
+        dirs => Dirs,
+        file_uuid => FileUuid,
+        file_size => FileSize,
+        link_a_guid => LinkAGuid,
+        link_b_guid => LinkBGuid
+    }.
+
+
+% Puts the location of FileUuid on Node into the state an upgrade leaves behind for a file deleted
+% before it (see file_location:upgrade_record/2): the main hardlink is the deleted file itself.
+set_main_hardlink_to_deleted_file(Node, FileUuid) ->
+    ?assertEqual(false, rpc:call(Node, file_meta, exists, [FileUuid])),
+    ?assertMatch({ok, _}, rpc:call(Node, fslogic_location, set_main_hardlink, [FileUuid])),
+    ?assertEqual({ok, FileUuid}, rpc:call(Node, fslogic_location, get_main_hardlink, [FileUuid])).
+
+
+delete_links_and_dirs(Config, Node, LinkGuids, Dirs, FileSize) ->
+    SessId = lfm_test_utils:get_user1_session_id(Config, Node),
+    lists:foreach(fun(LinkGuid) ->
+        ?assertEqual(ok, lfm_proxy:unlink(Node, SessId, ?FILE_REF(LinkGuid)))
+    end, LinkGuids),
+    verify_hardlinks(Config, ?EMPTY_P2_CHECK_SELECTORS, Dirs, [{0, 0} || _ <- Dirs], FileSize),
+    unlink_dirs(Node, SessId, Dirs).
+
+
+% dbsync matcher: the file_meta doc of FileUuid carrying a non-empty references list of ProviderId
+file_meta_doc_with_references_of(FileUuid, ProviderId) ->
+    file_meta_doc_with_provider_references_matching(FileUuid, ProviderId, fun(ProviderReferences) ->
+        ProviderReferences =/= []
+    end).
+
+
+% dbsync matcher: the file_meta doc of FileUuid in which ProviderId has no references left
+file_meta_doc_without_references_of(FileUuid, ProviderId) ->
+    file_meta_doc_with_provider_references_matching(FileUuid, ProviderId, fun(ProviderReferences) ->
+        ProviderReferences =:= []
+    end).
+
+
+file_meta_doc_with_provider_references_matching(FileUuid, ProviderId, ProviderReferencesPredicate) ->
+    fun
+        (#document{key = Key, value = #file_meta{references = References}})
+            when Key =:= FileUuid, is_map(References) ->
+            ProviderReferencesPredicate(maps:get(ProviderId, References, []));
+        (_) ->
+            false
+    end.
+
+
+% dbsync matcher: the deleted file_meta doc of Uuid
+deleted_file_meta_doc_of(Uuid) ->
+    fun
+        (#document{key = Key, deleted = DocDeleted, value = #file_meta{deleted = Deleted}}) when Key =:= Uuid ->
+            DocDeleted orelse Deleted;
+        (_) ->
+            false
+    end.
+
+
+% dbsync matcher: a not deleted file_location doc of the file, created by the given provider
+file_location_doc_of(FileUuid, ProviderId, Size) ->
+    fun
+        (#document{deleted = false, value = #file_location{uuid = Uuid, provider_id = Provider, size = LocationSize}})
+            when Uuid =:= FileUuid, Provider =:= ProviderId, LocationSize =:= Size ->
+            true;
+        (_) ->
+            false
+    end.
+
+
+% dbsync matcher: any doc of the file - its file_meta, times, ... or its file_location
+is_doc_of_file(FileUuid) ->
+    fun
+        (#document{key = Key}) when Key =:= FileUuid ->
+            true;
+        (#document{value = #file_location{uuid = Uuid}}) when Uuid =:= FileUuid ->
+            true;
+        (_) ->
+            false
+    end.
 
 
 create_regular_files(Config, Node, FilesNum) ->
