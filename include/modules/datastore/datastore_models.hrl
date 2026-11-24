@@ -675,7 +675,7 @@
     synced_gid :: undefined | luma:gid(),
     % hardlink selected for:
     %   * counting towards virtual/physical size (only one hardlink of a file is counted there,
-    % all other hardlinks contribute towards logical size, for more details see `dir_size_stats`);
+    %     all other hardlinks contribute towards logical size, for more details see `dir_size_stats`);
     %   * representing file on POSIX-compatible storage (@TODO VFS-12134 not yet implemented)
     main_hardlink_uuid :: file_meta:uuid()
 }).

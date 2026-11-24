@@ -631,7 +631,7 @@ hardlinks_close_right_after_deletion_test_base(Config, Creator, Worker, CheckSel
     ?assertEqual(ok, lfm_proxy:close(Worker, Handle12)),
     verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
 
-    timer:sleep(15000),
+    timer:sleep(15000), % @TODO VFS-11389
     verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
 
     ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir5Guid))),
