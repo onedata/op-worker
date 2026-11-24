@@ -31,6 +31,7 @@
     multiprovider_hardlinks_concurrent_references_test/1, multiprovider_hardlinks_remote_deletion_race_test/1,
     multiprovider_hardlinks_stale_main_reinit_race_test/1,
     multiprovider_hardlinks_lost_reference_changes_test/1, multiprovider_remote_deletion_of_opened_file_test/1,
+    multiprovider_hardlinks_deletion_concurrent_with_deregistration_test/1,
     multiprovider_test/1, multiprovider_trash_test/1, transfer_after_enabling_test/1,
     enabling_for_empty_space_test/1, enabling_for_not_empty_space_test/1, enabling_large_dirs_test/1,
     enabling_during_writing_test/1, race_with_file_adding_test/1, race_with_file_writing_test/1,
@@ -169,7 +170,7 @@ multiprovider_hardlinks_test(Config) ->
     hardlinks_basic_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
     hardlinks_advanced_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors, EmptyP2CheckSelectors),
     hardlinks_open_close_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
-%%    hardlinks_close_right_after_deletion_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors), % @TODO VFS-11389
+    hardlinks_close_right_after_deletion_test_base(Config, NodeP2, NodeP1, EmptyP1CheckSelectors),
 
     % no need to duplicate this test as it is symmetrical
     hardlinks_chain_test_base(Config, NodeP1, NodeP2, EmptyP2CheckSelectors).
@@ -386,6 +387,55 @@ multiprovider_remote_deletion_of_opened_file_test(Config) ->
     ?assertEqual(ok, lfm_proxy:close(NodeP1, Handle)),
     verify_after_delete_of_opened_file(Config, ?EMPTY_P2_CHECK_SELECTORS, [DirGuid], [{0, 0}], 0, FileSize),
     unlink_dirs(NodeP1, SessIdP1, [DirGuid]).
+
+
+multiprovider_hardlinks_deletion_concurrent_with_deregistration_test(Config) ->
+    % P2 deletes the file and then the hardlink, which P1 created - so P1 deregisters it. P1 applies the
+    % deletion of the hardlink before the deletion of the file (the docs of one dbsync batch are applied in
+    % parallel), so its version of the file's file_meta is concurrent with P2's deleted one. The mode change
+    % on P1 makes P1's version win by revision; the file must stay deleted on both providers anyway.
+    % Otherwise the file's documents are never removed and its size stays in the stats of its parent.
+    P1Nodes = [NodeP1 | _] = ?config(?PROVIDER_CREATING_FILES_NODES_SELECTOR, Config),
+    [NodeP2 | _] = ?config(?PROVIDER_DELETING_FILES_NODES_SELECTOR, Config),
+    CheckSelectors = ?EMPTY_P2_CHECK_SELECTORS,
+    SpaceId = lfm_test_utils:get_user1_first_space_id(Config),
+    SessIdP1 = lfm_test_utils:get_user1_session_id(Config, NodeP1),
+    SessIdP2 = lfm_test_utils:get_user1_session_id(Config, NodeP2),
+
+    #{dir_guid := Dir1Guid, file_guid := FileGuid, file_uuid := FileUuid, file_size := FileSize} =
+        create_file_seen_by_both_providers(Config, NodeP1),
+    #{parent_guid := Dir2Guid, hardlink_guids := [LinkGuid]} = create_hardlinks_to_files(Config, NodeP1, [FileGuid]),
+    Dirs = [Dir1Guid, Dir2Guid],
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{1, 1}, {0, 1}], FileSize),
+
+    ok = dbsync_test_utils:hold_space_docs(P1Nodes, SpaceId, p1_docs),
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP2, SessIdP2, ?FILE_REF(FileGuid))),
+    ?assertEqual(ok, lfm_proxy:unlink(NodeP2, SessIdP2, ?FILE_REF(LinkGuid))),
+    IsDeletedFileMetaDoc = deleted_file_meta_doc_of(FileUuid),
+    HeldDocs = dbsync_test_utils:collect_until_all_held_and_release(P1Nodes, p1_docs, [
+        IsDeletedFileMetaDoc,
+        deleted_file_meta_doc_of(file_id:guid_to_uuid(LinkGuid))
+    ], timer:seconds(2)),
+    {FileDocs, OtherDocs} = lists:partition(is_doc_of_file(FileUuid), HeldDocs),
+
+    dbsync_test_utils:replay_docs(P1Nodes, OtherDocs),
+    % P1 has deregistered the hardlink while the file is not deleted there yet
+    ?assertEqual({ok, [FileUuid]}, rpc:call(NodeP1, file_meta_hardlinks, list_references, [FileUuid]), ?ATTEMPTS),
+    ?assertEqual(ok, lfm_proxy:set_perms(NodeP1, SessIdP1, ?FILE_REF(FileGuid), 8#600)),
+    #document{revs = [DeletingRev | _]} = lists:last(lists:filter(IsDeletedFileMetaDoc, FileDocs)),
+    {ok, #document{revs = [ConcurrentRev | _]}} = ?assertMatch({ok, _},
+        rpc:call(NodeP1, file_meta, get_including_deleted, [FileUuid])),
+    ?assertEqual(true, rpc:call(NodeP1, datastore_rev, is_greater, [ConcurrentRev, DeletingRev])),
+    dbsync_test_utils:replay_docs(P1Nodes, FileDocs),
+
+    lists:foreach(fun(Node) ->
+        ?assertEqual(false, rpc:call(Node, file_meta, exists, [FileUuid]), ?ATTEMPTS),
+        ?assertEqual({error, not_found}, rpc:call(Node, file_location, get_local, [FileUuid]), ?ATTEMPTS)
+    end, [NodeP1, NodeP2]),
+    % the live stats are checked first, as the reinitialization in verify_hardlinks recalculates them
+    verify_hardlinks_stats_enabled(Config, CheckSelectors, Dirs, [{0, 0}, {0, 0}], FileSize),
+    verify_hardlinks(Config, CheckSelectors, Dirs, [{0, 0}, {0, 0}], FileSize),
+    unlink_dirs(NodeP1, SessIdP1, Dirs).
 
 
 hardlinks_basic_test_base(Config, Creator, Worker, CheckSelectors) ->
@@ -629,9 +679,10 @@ hardlinks_close_right_after_deletion_test_base(Config, Creator, Worker, CheckSel
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(File16Guid))),
     ?assertEqual(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Link16Guid))),
     ?assertEqual(ok, lfm_proxy:close(Worker, Handle12)),
-    verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
-
-    timer:sleep(15000), % @TODO VFS-11389
+    % the deletion ends asynchronously (when the hardlink was created by the other provider, it is
+    % deregistered there and the file is removed only after that change comes back), so the stats
+    % are checked once no step that could still change them is left
+    await_file_deletion_finished(Config, CheckSelectors, File16Guid),
     verify_after_delete_of_opened_file(Config, OpenedFileCheckSelector, DirGuids4, [{0, 0}, {0, 0}], 0, FileSize),
 
     ?assertMatch(ok, lfm_proxy:unlink(Worker, SessId, ?FILE_REF(Dir5Guid))),
@@ -687,6 +738,17 @@ create_file_seen_by_both_providers(Config, Node) ->
     #{parent_guid := DirGuid, file_guids := [FileGuid], file_size := FileSize} = create_regular_files(Config, Node, 1),
     verify_hardlinks(Config, ?EMPTY_P2_CHECK_SELECTORS, [DirGuid], [{1, 1}], FileSize),
     #{dir_guid => DirGuid, file_guid => FileGuid, file_uuid => file_id:guid_to_uuid(FileGuid), file_size => FileSize}.
+
+
+% Waits until, on every node of NodesSelectors, the local location of the file is removed (the last step
+% of its deletion) and no reference list change of the file is pending (see handle_references_list_changes/3).
+await_file_deletion_finished(Config, NodesSelectors, FileGuid) ->
+    FileUuid = file_id:guid_to_uuid(FileGuid),
+    Nodes = lists:flatmap(fun(Selector) -> ?config(get_config_nodes_selector(Selector), Config) end, NodesSelectors),
+    lists:foreach(fun(Node) ->
+        ?assertEqual({error, not_found}, rpc:call(Node, file_location, get_local, [FileUuid]), ?ATTEMPTS),
+        ?assertEqual(undefined, rpc:call(Node, node_cache, get, [{dir_size_stats, FileUuid}, undefined]), ?ATTEMPTS)
+    end, lists:usort(Nodes)).
 
 
 unlink_dirs(Node, SessId, DirGuids) ->
