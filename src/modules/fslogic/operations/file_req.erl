@@ -803,14 +803,7 @@ open_file_with_extended_info_for_rdwr(UserCtx, FileCtx0) ->
     boolean(), binary()) -> #fuse_response{}.
 fsync_insecure(UserCtx, FileCtx, _DataOnly, undefined) ->
     Ans = flush_event_queue(UserCtx, FileCtx),
-    case fslogic_location_cache:force_flush(file_ctx:get_logical_uuid_const(FileCtx)) of
-        ok ->
-            Ans;
-        _ ->
-            #fuse_response{
-                status = #status{code = ?EAGAIN}
-            }
-    end;
+    flush_blocks(FileCtx, Ans);
 fsync_insecure(UserCtx, FileCtx, DataOnly, HandleId) ->
     SessId = user_ctx:get_session_id(UserCtx),
     ok = case session_handles:get(SessId, HandleId) of
@@ -825,13 +818,19 @@ fsync_insecure(UserCtx, FileCtx, DataOnly, HandleId) ->
     end,
 
     Ans = flush_event_queue(UserCtx, FileCtx),
-    case fslogic_location_cache:force_flush(file_ctx:get_logical_uuid_const(FileCtx)) of
+    flush_blocks(FileCtx, Ans).
+
+
+%% @private
+-spec flush_blocks(file_ctx:ctx(), #fuse_response{}) -> #fuse_response{}.
+flush_blocks(FileCtx, ResponseOnSuccess) ->
+    FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
+    case fslogic_location_cache:force_flush(FileUuid) of
         ok ->
-            Ans;
-        _ ->
-            #fuse_response{
-                status = #status{code = ?EAGAIN}
-            }
+            ResponseOnSuccess;
+        Error ->
+            ?error(?autoformat_with_msg("Flush of file blocks failed", [FileUuid, Error])),
+            #fuse_response{status = #status{code = ?EAGAIN}}
     end.
 
 
@@ -849,10 +848,9 @@ flush_event_queue(UserCtx, FileCtx) ->
             #fuse_response{
                 status = #status{code = ?OK}
             };
-        _ ->
-            #fuse_response{
-                status = #status{code = ?EAGAIN}
-            }
+        Error ->
+            ?error(?autoformat_with_msg("Flush of event queue failed", [SessId, FileGuid, Error])),
+            #fuse_response{status = #status{code = ?EAGAIN}}
     end.
 
 
