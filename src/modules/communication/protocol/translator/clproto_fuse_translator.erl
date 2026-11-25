@@ -8,8 +8,7 @@
 %%% @doc
 %%% Module handling translations between protobuf and internal protocol.
 %%% op-worker is the server of these messages, so requests are translated
-%%% only from protobuf and responses only to protobuf. FileAttr and
-%%% FileLocation are also decoded, as parts of the events a client may send.
+%%% only from protobuf and responses only to protobuf.
 %%% @end
 %%%-------------------------------------------------------------------
 -module(clproto_fuse_translator).
@@ -77,32 +76,6 @@ from_protobuf(#'VerifyStorageTestFile'{
         file_id = FId,
         file_content = FContent
     };
-from_protobuf(#'FileAttr'{} = FileAttr) ->
-    Xattrs = lists:foldl(fun(Xattr, Acc) ->
-        #xattr{name = Name, value = Value} = from_protobuf(Xattr),
-        Acc#{Name => Value}
-    end, #{}, FileAttr#'FileAttr'.xattrs),
-    #file_attr{
-        guid = FileAttr#'FileAttr'.uuid,
-        name = FileAttr#'FileAttr'.name,
-        mode = FileAttr#'FileAttr'.mode,
-        parent_guid = FileAttr#'FileAttr'.parent_uuid,
-        uid = FileAttr#'FileAttr'.uid,
-        gid = FileAttr#'FileAttr'.gid,
-        atime = FileAttr#'FileAttr'.atime,
-        mtime = FileAttr#'FileAttr'.mtime,
-        ctime = FileAttr#'FileAttr'.ctime,
-        type = FileAttr#'FileAttr'.type,
-        size = FileAttr#'FileAttr'.size,
-        %% @TODO VFS-11722 - send undefined to oneclient
-        provider_id = utils:ensure_defined(FileAttr#'FileAttr'.provider_id, <<"unknown">>, undefined),
-        shares = FileAttr#'FileAttr'.shares,
-        owner_id = utils:ensure_defined(FileAttr#'FileAttr'.owner_id, <<"unknown">>, undefined),
-        is_fully_replicated = FileAttr#'FileAttr'.fully_replicated,
-        hardlink_count = FileAttr#'FileAttr'.nlink,
-        index = file_listing:decode_index(FileAttr#'FileAttr'.index),
-        xattrs = Xattrs
-    };
 from_protobuf(#'Xattr'{
     name = Name,
     value = Value
@@ -111,19 +84,6 @@ from_protobuf(#'Xattr'{
         name = Name,
         value = json_utils:decode(Value)
     };
-from_protobuf(#'FileLocation'{} = Record) ->
-    #file_location{
-        uuid = file_id:guid_to_uuid(Record#'FileLocation'.uuid),
-        provider_id = Record#'FileLocation'.provider_id,
-        space_id = Record#'FileLocation'.space_id,
-        storage_id = Record#'FileLocation'.storage_id,
-        file_id = Record#'FileLocation'.file_id,
-        blocks = lists:map(
-            fun(#'FileBlock'{offset = Offset, size = Size}) ->
-                #file_block{offset = Offset, size = Size}
-            end, Record#'FileLocation'.blocks)
-    };
-
 
 %% FILE REQUEST
 from_protobuf(#'FileRequest'{} = Msg) -> clproto_file_req_translator:from_protobuf(Msg);

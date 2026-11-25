@@ -44,18 +44,6 @@ from_protobuf(#'FileBlock'{
         offset = Offset,
         size = Size
     };
-from_protobuf(#'FileRenamedEntry'{
-    old_uuid = OldGuid,
-    new_uuid = NewGuid,
-    new_parent_uuid = NewParentGuid,
-    new_name = NewName
-}) ->
-    #file_renamed_entry{
-        old_guid = OldGuid,
-        new_guid = NewGuid,
-        new_parent_guid = NewParentGuid,
-        new_name = NewName
-    };
 from_protobuf(#'Parameter'{
     key = Key,
     value = Value

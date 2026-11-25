@@ -7,8 +7,8 @@
 %%%-------------------------------------------------------------------
 %%% @doc
 %%% Module handling translations between protobuf and internal protocol.
-%%% op-worker decodes every event type a client may send and encodes the
-%%% types it pushes to clients.
+%%% op-worker decodes the two event types a client sends, file read and
+%%% file written, and encodes the types it pushes to clients.
 %%% @end
 %%%-------------------------------------------------------------------
 -module(clproto_event_translator).
@@ -58,40 +58,6 @@ from_protobuf(#'FileWrittenEvent'{
         file_size = FileSize,
         blocks = [clproto_common_translator:from_protobuf(B) || B <- Blocks]
     };
-from_protobuf(#'FileAttrChangedEvent'{file_attr = FileAttr}) ->
-    #file_attr_changed_event{
-        file_attr = clproto_fuse_translator:from_protobuf(FileAttr)
-    };
-from_protobuf(#'FileLocationChangedEvent'{
-    file_location = FileLocation,
-    change_beg_offset = O,
-    change_end_offset = S
-}) ->
-    #file_location_changed_event{
-        file_location = clproto_fuse_translator:from_protobuf(FileLocation),
-        change_beg_offset = O,
-        change_end_offset = S
-    };
-from_protobuf(#'FilePermChangedEvent'{
-    file_uuid = FileGuid
-}) ->
-    #file_perm_changed_event{
-        file_guid = FileGuid
-    };
-from_protobuf(#'FileRemovedEvent'{file_uuid = FileGuid}) ->
-    #file_removed_event{file_guid = FileGuid};
-from_protobuf(#'FileRenamedEvent'{
-    top_entry = TopEntry,
-    child_entries = ChildEntries
-}) ->
-    #file_renamed_event{
-        top_entry = clproto_common_translator:from_protobuf(TopEntry),
-        child_entries = [clproto_common_translator:from_protobuf(E) || E <- ChildEntries]
-    };
-from_protobuf(#'QuotaExceededEvent'{spaces = Spaces}) ->
-    #quota_exceeded_event{spaces = Spaces};
-from_protobuf(#'HelperParamsChangedEvent'{storage_id = StorageId}) ->
-    #helper_params_changed_event{storage_id = StorageId};
 
 %% OTHER
 from_protobuf(undefined) -> undefined.
