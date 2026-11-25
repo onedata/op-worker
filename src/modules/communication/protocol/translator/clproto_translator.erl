@@ -110,8 +110,6 @@ from_protobuf(#'RemoteDocument'{} = Msg) -> clproto_remote_driver_translator:fro
 %% RTRANSFER
 from_protobuf(#'GenerateRTransferConnSecret'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
 from_protobuf(#'RTransferConnSecret'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
-from_protobuf(#'GetRTransferNodesIPs'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
-from_protobuf(#'RTransferNodesIPs'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
 
 
 %% OTHER
@@ -185,8 +183,6 @@ to_protobuf(#remote_document{} = Msg) -> clproto_remote_driver_translator:to_pro
 %% RTRANSFER
 to_protobuf(#generate_rtransfer_conn_secret{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
 to_protobuf(#rtransfer_conn_secret{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
-to_protobuf(#get_rtransfer_nodes_ips{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
-to_protobuf(#rtransfer_nodes_ips{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
 
 
 %% OTHER

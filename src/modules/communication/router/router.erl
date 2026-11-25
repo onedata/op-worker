@@ -228,22 +228,6 @@ answer_or_delegate(#client_message{
 
 answer_or_delegate(#client_message{
     message_id = MsgId,
-    message_body = #get_rtransfer_nodes_ips{}
-}, _) ->
-    IpsAndPorts = lists:map(fun(Node) ->
-        {{_,_,_,_} = IP, Port} = rpc:call(
-            Node, rtransfer_config, get_local_ip_and_port, []
-        ),
-        #ip_and_port{ip = IP, port = Port}
-    end, consistent_hashing:get_all_nodes()),
-
-    {ok, #server_message{
-        message_id = MsgId,
-        message_body = #rtransfer_nodes_ips{nodes = IpsAndPorts}
-    }};
-
-answer_or_delegate(#client_message{
-    message_id = MsgId,
     message_body = #provider_rpc_call{} = ProviderRpcCall
 }, _) ->
     {ok, #server_message{

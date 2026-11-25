@@ -56,12 +56,6 @@ from_protobuf(#'FileRenamedEntry'{
         new_parent_guid = NewParentGuid,
         new_name = NewName
     };
-from_protobuf(#'IpAndPort'{
-    ip = IpString,
-    port = Port
-}) ->
-    {ok, IP} = inet:parse_ipv4strict_address(binary_to_list(IpString)),
-    #ip_and_port{ip = IP, port = Port};
 from_protobuf(#'Parameter'{
     key = Key,
     value = Value
@@ -95,14 +89,6 @@ to_protobuf(#file_renamed_entry{} = Record) ->
         new_uuid = Record#'file_renamed_entry'.new_guid,
         new_parent_uuid = Record#'file_renamed_entry'.new_parent_guid,
         new_name = Record#'file_renamed_entry'.new_name
-    };
-to_protobuf(#ip_and_port{
-    ip = IP,
-    port = Port
-}) ->
-    #'IpAndPort'{
-        ip = list_to_binary(inet:ntoa(IP)),
-        port = Port
     };
 to_protobuf(#dir{guid = UUID}) ->
     {dir, #'Dir'{uuid = UUID}};

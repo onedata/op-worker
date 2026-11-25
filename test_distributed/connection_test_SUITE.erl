@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2019 ACK CYFRONET AGH
+%%% @copyright (C) 2019-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -53,7 +53,6 @@
     bandwidth_test2/1,
 
     rtransfer_connection_secret_test/1,
-    rtransfer_nodes_ips_test/1,
 
     sending_server_msg_via_incoming_connection_should_succeed/1,
     sending_client_msg_via_incoming_connection_should_fail/1,
@@ -86,7 +85,6 @@
     bandwidth_test2,
 
     rtransfer_connection_secret_test,
-    rtransfer_nodes_ips_test,
 
     sending_server_msg_via_incoming_connection_should_succeed,
     sending_client_msg_via_incoming_connection_should_fail,
@@ -522,30 +520,6 @@ rtransfer_connection_secret_test(Config) ->
     ok = ssl:close(Sock).
 
 
-rtransfer_nodes_ips_test(Config) ->
-    % given
-    [Worker1 | _] = ?config(op_worker_nodes, Config),
-    ClusterIPs = rpc:call(Worker1, node_manager, get_cluster_ips, []),
-
-    ExpectedIPs = [list_to_binary(inet:ntoa(IP)) || IP <- ClusterIPs],
-    ExpectedPort = proplists:get_value(server_port,
-        application:get_env(rtransfer_link, transfer, []), 6665
-    ),
-    ExpectedNodes = lists:sort(
-        [#'IpAndPort'{ip = IP, port = ExpectedPort} || IP <- ExpectedIPs]
-    ),
-
-    {ok, Sock} = fuse_test_utils:connect_as_provider(
-        Worker1, ?CORRECT_PROVIDER_ID, ?CORRECT_TOKEN
-    ),
-
-    ssl:setopts(Sock, [{active, once}, {packet, 4}]),
-    RespNodes = fuse_test_utils:get_rtransfer_nodes_ips(Sock),
-
-    ?assertEqual(ExpectedNodes, RespNodes),
-    ok = ssl:close(Sock).
-
-
 sending_server_msg_via_incoming_connection_should_succeed(Config) ->
     % given
     [Worker1 | _] = ?config(op_worker_nodes, Config),
@@ -646,8 +620,7 @@ end_per_suite(_) ->
 
 init_per_testcase(Case, Config) when
     Case =:= provider_connection_test;
-    Case =:= rtransfer_connection_secret_test;
-    Case =:= rtransfer_nodes_ips_test
+    Case =:= rtransfer_connection_secret_test
 ->
     Workers = ?config(op_worker_nodes, Config),
     test_utils:mock_new(Workers, token_logic, [passthrough]),
@@ -683,8 +656,7 @@ init_per_testcase(_Case, Config) ->
 
 end_per_testcase(Case, Config) when
     Case =:= provider_connection_test;
-    Case =:= rtransfer_connection_secret_test;
-    Case =:= rtransfer_nodes_ips_test
+    Case =:= rtransfer_connection_secret_test
 ->
     Workers = ?config(op_worker_nodes, Config),
     test_utils:mock_unload(Workers, [token_logic]),

@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -34,11 +34,6 @@
 
 -record(dir, {
     guid :: fslogic_worker:file_guid()
-}).
-
--record(ip_and_port, {
-    ip:: inet:ip4_address(),
-    port :: 0..65535
 }).
 
 -endif.
