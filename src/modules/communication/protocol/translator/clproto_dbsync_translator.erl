@@ -34,7 +34,7 @@ from_protobuf(#'DBSyncMessage'{
     #dbsync_message{
         message_body = from_protobuf(MB)
     };
-from_protobuf(#'TreeBroadcast2'{
+from_protobuf(#'TreeBroadcast'{
     src_provider_id = SrcProviderId,
     low_provider_id = LowProviderId,
     high_provider_id = HighProviderId,
@@ -68,7 +68,7 @@ from_protobuf(#'ChangesBatch'{
         compressed = Compressed,
         docs = Docs
     };
-from_protobuf(#'ChangesRequest2'{
+from_protobuf(#'ChangesRequest'{
     space_id = SpaceId,
     since = Since,
     until = Until,
@@ -94,7 +94,7 @@ to_protobuf(#dbsync_message{
     }};
 to_protobuf(#tree_broadcast{message_body = CB} = TB) ->
     {_, CB2} = to_protobuf(CB),
-    {tree_broadcast, #'TreeBroadcast2'{
+    {tree_broadcast, #'TreeBroadcast'{
         src_provider_id = TB#'tree_broadcast'.src_provider_id,
         low_provider_id = TB#'tree_broadcast'.low_provider_id,
         high_provider_id = TB#'tree_broadcast'.high_provider_id,
@@ -115,7 +115,7 @@ to_protobuf(#changes_batch{} = CB) ->
         docs = CB#'changes_batch'.docs
     }};
 to_protobuf(#changes_request{} = CR) ->
-    {changes_request, #'ChangesRequest2'{
+    {changes_request, #'ChangesRequest'{
         space_id = CR#'changes_request'.space_id,
         since = CR#'changes_request'.since,
         until = CR#'changes_request'.until,

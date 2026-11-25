@@ -124,9 +124,9 @@ from_protobuf(#'CloseSession'{}) ->
 from_protobuf(undefined) -> undefined.
 
 
--spec session_mode_from_protobuf(undefined | 'NORMAL' | 'OPEN_HANDLE') ->
+-spec session_mode_from_protobuf(undefined | 'NORMAL' | 'PUBLIC_DATA') ->
     session:mode().
-session_mode_from_protobuf('OPEN_HANDLE') -> public_data;   % TODO VFS-12625 rework to PUBLIC_DATA
+session_mode_from_protobuf('PUBLIC_DATA') -> public_data;
 session_mode_from_protobuf(_)             -> normal.
 
 -spec client_type_from_protobuf(undefined | 'ONECLIENT_TYPE' | 'ONEDATAFS_TYPE' | 'ONES3_TYPE') ->
