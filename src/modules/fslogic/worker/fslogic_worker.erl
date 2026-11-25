@@ -464,7 +464,8 @@ assert_request_can_be_handled_locally(UserCtx, FileCtx, Request) ->
                 case user_ctx:get_client_type(UserCtx) of
                     % OneS3 tells the S3 client that the bucket is served by
                     % another endpoint; ENXIO is used for nothing else
-                    ones3 -> throw({?ENXIO, <<"Requested space is not supported on this Oneprovider.">>});
+                    % TODO VFS-10594 throw the error alone once OneS3 tells errors apart by their id
+                    ones3 -> throw(#status{code = ?ENXIO, error = Error});
                     _ -> throw(Error)
                 end
             end

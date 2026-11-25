@@ -106,7 +106,9 @@ space_dir_attrs_need_membership_test(_Config) ->
 
 
 other_requests_are_refused_test(_Config) ->
-    SpaceDirGuid = space_dir:guid(oct_background:get_space_id(?UNSUPPORTED_SPACE)),
+    SpaceId = oct_background:get_space_id(?UNSUPPORTED_SPACE),
+    SpaceDirGuid = space_dir:guid(SpaceId),
+    ExpError = ?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, oct_background:get_provider_id(paris)),
     SpacePath = <<"/", (atom_to_binary(?UNSUPPORTED_SPACE))/binary>>,
     KrakowSessId = oct_background:get_user_session_id(?TEST_USER, krakow),
     {ok, FileGuid} = ?assertMatch({ok, _}, ?rpc(krakow, lfm:create(
@@ -117,7 +119,10 @@ other_requests_are_refused_test(_Config) ->
         Sock = connect(ClientType),
         ?assertEqual({error, ExpCode}, get_file_attr(Sock, FileGuid)),
         ?assertEqual({error, ExpCode}, get_children_attrs(Sock, SpaceDirGuid)),
-        ?assertEqual({error, ExpCode}, resolve_guid(Sock, SpacePath)),
+        % whatever the code, the status carries the error itself
+        ?assertEqual({ExpCode, ExpError}, fuse_test_utils:send_failing_fuse_request(
+            Sock, {resolve_guid, #'ResolveGuid'{path = SpacePath}}
+        )),
         ssl:close(Sock)
     end, [
         {'ONECLIENT_TYPE', ?EINVAL},
@@ -193,12 +198,6 @@ get_children_attrs(Sock, Guid) ->
         context_guid = Guid,
         file_request = {get_file_children_attrs, #'GetFileChildrenAttrs'{offset = 0, size = 100}}
     }}).
-
-
-%% @private
--spec resolve_guid(ssl:sslsocket(), file_meta:path()) -> {ok, #'Uuid'{}} | {error, atom()}.
-resolve_guid(Sock, Path) ->
-    fuse_test_utils:send_fuse_request(Sock, {resolve_guid, #'ResolveGuid'{path = Path}}).
 
 
 %% @private

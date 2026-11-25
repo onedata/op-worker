@@ -73,6 +73,8 @@ handle_error(Request, Type, Error, Stacktrace) ->
 %% @end
 %%--------------------------------------------------------------------
 -spec gen_status_message(Error :: term()) -> #status{}.
+gen_status_message(#status{} = Status) ->
+    Status;
 gen_status_message(#fuse_response{status = Status}) ->
     Status;
 gen_status_message(Error = {error, Reason}) ->
