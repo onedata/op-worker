@@ -204,10 +204,6 @@ from_protobuf(#'MakeSymlink'{
     };
 from_protobuf(#'OpenFile'{flag = Flag}) ->
     #open_file{flag = open_flag_translate_from_protobuf(Flag)};
-from_protobuf(#'OpenFileWithExtendedInfo'{flag = Flag}) ->
-    #open_file_with_extended_info{
-        flag = open_flag_translate_from_protobuf(Flag)
-    };
 from_protobuf(#'GetFileLocation'{}) ->
     #get_file_location{};
 from_protobuf(#'ReadSymlink'{}) ->

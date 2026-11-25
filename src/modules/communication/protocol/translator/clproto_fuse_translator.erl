@@ -314,13 +314,6 @@ to_protobuf(#symlink{
     {symlink, #'Symlink'{
         link = Link
     }};
-to_protobuf(#file_opened_extended{} = Record) ->
-    {file_opened_extended, #'FileOpenedExtended'{
-        handle_id = Record#file_opened_extended.handle_id,
-        provider_id = Record#file_opened_extended.provider_id,
-        file_id = Record#file_opened_extended.file_id,
-        storage_id = Record#file_opened_extended.storage_id
-    }};
 to_protobuf(#fs_stats{
     space_id = SpaceId,
     storage_stats = StorageStats
