@@ -22,7 +22,7 @@
 -include("proto/oneclient/diagnostic_messages.hrl").
 -include("proto/oneclient/proxyio_messages.hrl").
 -include("proto/oneclient/server_messages.hrl").
--include("proto/oneprovider/dbsync_messages2.hrl").
+-include("proto/oneprovider/dbsync_messages.hrl").
 -include("proto/oneprovider/provider_rpc_messages.hrl").
 -include("proto/oneprovider/provider_messages.hrl").
 -include("proto/oneprovider/remote_driver_messages.hrl").

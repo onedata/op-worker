@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2017 ACK CYFRONET AGH
+%%% @copyright (C) 2017-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license cited in 'LICENSE.txt'.
 %%% @end
 %%%-------------------------------------------------------------------
@@ -9,14 +9,14 @@
 %%% @end
 %%%-------------------------------------------------------------------
 
--ifndef(DBSYNC_MESSAGES2_HRL).
--define(DBSYNC_MESSAGES2_HRL, 1).
+-ifndef(DBSYNC_MESSAGES_HRL).
+-define(DBSYNC_MESSAGES_HRL, 1).
 
 -record(dbsync_message, {
     message_body :: dbsync_communicator:msg()
 }).
 
--record(tree_broadcast2, {
+-record(tree_broadcast, {
     src_provider_id :: od_provider:id(),
     low_provider_id :: od_provider:id(),
     high_provider_id :: od_provider:id(),
@@ -33,7 +33,7 @@
     docs :: binary()
 }).
 
--record(changes_request2, {
+-record(changes_request, {
     space_id :: od_space:id(),
     since :: couchbase_changes:since(),
     until :: couchbase_changes:until(),

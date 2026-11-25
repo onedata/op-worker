@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2017 ACK CYFRONET AGH
+%%% @copyright (C) 2017-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -14,7 +14,7 @@
 -author("Krzysztof Trzepla").
 
 -include("global_definitions.hrl").
--include("proto/oneprovider/dbsync_messages2.hrl").
+-include("proto/oneprovider/dbsync_messages.hrl").
 -include_lib("ctool/include/logging.hrl").
 -include_lib("ctool/include/errors.hrl").
 
@@ -23,8 +23,8 @@
 -export([request_changes/5, send_changes/6, broadcast_changes/5]).
 
 -type changes_batch() :: #changes_batch{}.
--type changes_request() :: #changes_request2{}.
--type tree_broadcast() :: #tree_broadcast2{}.
+-type changes_request() :: #changes_request{}.
+-type tree_broadcast() :: #tree_broadcast{}.
 -type msg_id() :: binary().
 -type msg() :: changes_batch() | changes_request() | tree_broadcast().
 -type broadcast_opt() :: {src_provider_id, od_provider:id()} |
@@ -60,7 +60,7 @@ send(ProviderId, Msg) ->
 %% @end
 %%--------------------------------------------------------------------
 -spec forward(tree_broadcast()) -> ok.
-forward(#tree_broadcast2{
+forward(#tree_broadcast{
     src_provider_id = SrcProviderId,
     low_provider_id = LowProviderId,
     high_provider_id = HighProviderId,
@@ -107,7 +107,7 @@ forward(#tree_broadcast2{
 broadcast(SpaceId, MsgId, Msg, Opts) ->
     {Multipath, Hops} = get_next_broadcast_hops(SpaceId, Opts),
     lists:foreach(fun({ProviderId, {LowProviderId, HighProviderId}}) ->
-        Result = dbsync_communicator:send(ProviderId, #tree_broadcast2{
+        Result = dbsync_communicator:send(ProviderId, #tree_broadcast{
             src_provider_id = proplists:get_value(src_provider_id,
                 Opts, oneprovider:get_id()),
             low_provider_id = LowProviderId,
@@ -139,7 +139,7 @@ broadcast(SpaceId, MsgId, Msg, Opts) ->
 ) ->
     ok | {error, Reason :: term()}.
 request_changes(ProviderId, SpaceId, Since, Until, IncludedMutators) ->
-    dbsync_communicator:send(ProviderId, #changes_request2{
+    dbsync_communicator:send(ProviderId, #changes_request{
         space_id = SpaceId,
         since = Since,
         until = Until,

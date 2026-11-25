@@ -15,7 +15,7 @@
 -author("Tomasz Lichon").
 -author("Rafal Slota").
 
--include("proto/oneprovider/dbsync_messages2.hrl").
+-include("proto/oneprovider/dbsync_messages.hrl").
 -include_lib("clproto/include/messages.hrl").
 
 %% API
@@ -41,7 +41,7 @@ from_protobuf(#'TreeBroadcast2'{
     message_id = MsgId,
     changes_batch = CB
 }) ->
-    #tree_broadcast2{
+    #tree_broadcast{
         src_provider_id = SrcProviderId,
         low_provider_id = LowProviderId,
         high_provider_id = HighProviderId,
@@ -74,7 +74,7 @@ from_protobuf(#'ChangesRequest2'{
     until = Until,
     included_mutators = IncludedMutators
 }) ->
-    #changes_request2{
+    #changes_request{
         space_id = SpaceId,
         since = Since,
         until = Until,
@@ -92,13 +92,13 @@ to_protobuf(#dbsync_message{
     {dbsync_message, #'DBSyncMessage'{
         message_body = to_protobuf(MB)
     }};
-to_protobuf(#tree_broadcast2{message_body = CB} = TB) ->
+to_protobuf(#tree_broadcast{message_body = CB} = TB) ->
     {_, CB2} = to_protobuf(CB),
     {tree_broadcast, #'TreeBroadcast2'{
-        src_provider_id = TB#'tree_broadcast2'.src_provider_id,
-        low_provider_id = TB#'tree_broadcast2'.low_provider_id,
-        high_provider_id = TB#'tree_broadcast2'.high_provider_id,
-        message_id = TB#'tree_broadcast2'.message_id,
+        src_provider_id = TB#'tree_broadcast'.src_provider_id,
+        low_provider_id = TB#'tree_broadcast'.low_provider_id,
+        high_provider_id = TB#'tree_broadcast'.high_provider_id,
+        message_id = TB#'tree_broadcast'.message_id,
         changes_batch = CB2
     }};
 to_protobuf(#changes_batch{} = CB) ->
@@ -114,12 +114,12 @@ to_protobuf(#changes_batch{} = CB) ->
         compressed = CB#'changes_batch'.compressed,
         docs = CB#'changes_batch'.docs
     }};
-to_protobuf(#changes_request2{} = CR) ->
+to_protobuf(#changes_request{} = CR) ->
     {changes_request, #'ChangesRequest2'{
-        space_id = CR#'changes_request2'.space_id,
-        since = CR#'changes_request2'.since,
-        until = CR#'changes_request2'.until,
-        included_mutators = CR#'changes_request2'.included_mutators
+        space_id = CR#'changes_request'.space_id,
+        since = CR#'changes_request'.since,
+        until = CR#'changes_request'.until,
+        included_mutators = CR#'changes_request'.included_mutators
     }};
 
 
