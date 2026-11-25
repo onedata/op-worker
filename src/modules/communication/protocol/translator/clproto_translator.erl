@@ -22,7 +22,6 @@
 -include("proto/oneclient/diagnostic_messages.hrl").
 -include("proto/oneclient/proxyio_messages.hrl").
 -include("proto/oneclient/server_messages.hrl").
--include("proto/oneprovider/dbsync_messages.hrl").
 -include("proto/oneprovider/dbsync_messages2.hrl").
 -include("proto/oneprovider/provider_rpc_messages.hrl").
 -include("proto/oneprovider/provider_messages.hrl").
@@ -100,7 +99,6 @@ from_protobuf(#'ProviderRpcResponse'{} = Msg) -> clproto_provider_rpc_translator
 
 
 %% DBSYNC
-from_protobuf(#'DBSyncRequest'{} = Msg) -> clproto_dbsync_translator:from_protobuf(Msg);
 from_protobuf(#'DBSyncMessage'{} = Msg) -> clproto_dbsync_translator:from_protobuf(Msg);
 
 
@@ -176,7 +174,6 @@ to_protobuf(#provider_rpc_response{} = Msg) -> clproto_provider_rpc_translator:t
 
 
 %% DBSYNC
-to_protobuf(#dbsync_request{} = Msg) -> clproto_dbsync_translator:to_protobuf(Msg);
 to_protobuf(#dbsync_message{} = Msg) -> clproto_dbsync_translator:to_protobuf(Msg);
 
 

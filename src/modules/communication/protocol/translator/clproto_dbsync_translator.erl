@@ -15,7 +15,6 @@
 -author("Tomasz Lichon").
 -author("Rafal Slota").
 
--include("proto/oneprovider/dbsync_messages.hrl").
 -include("proto/oneprovider/dbsync_messages2.hrl").
 -include_lib("clproto/include/messages.hrl").
 
@@ -29,60 +28,6 @@
 %%%===================================================================
 
 -spec from_protobuf(tuple()) -> tuple(); (undefined) -> undefined.
-from_protobuf(#'DBSyncRequest'{
-    message_body = {_, MessageBody}
-}) ->
-    #dbsync_request{
-        message_body = from_protobuf(MessageBody)
-    };
-from_protobuf(#'TreeBroadcast'{
-    message_body = {_, MessageBody},
-    depth = Depth,
-    excluded_providers = ExcludedProv,
-    l_edge = LEdge,
-    r_edge = REgde,
-    request_id = ReqId,
-    space_id = SpaceId
-}) ->
-    #tree_broadcast{
-        message_body = from_protobuf(MessageBody),
-        depth = Depth,
-        l_edge = LEdge,
-        r_edge = REgde,
-        space_id = SpaceId,
-        request_id = ReqId,
-        excluded_providers = ExcludedProv
-    };
-from_protobuf(#'BatchUpdate'{
-    space_id = SpaceId,
-    since_seq = Since,
-    until_seq = Until,
-    changes_encoded = Changes
-}) ->
-    #batch_update{
-        space_id = SpaceId,
-        since_seq = Since,
-        until_seq = Until,
-        changes_encoded = Changes
-    };
-from_protobuf(#'StatusReport'{
-    space_id = SpaceId,
-    seq_num = SeqNum
-}) ->
-    #status_report{
-        space_id = SpaceId,
-        seq = SeqNum
-    };
-from_protobuf(#'StatusRequest'{}) ->
-    #status_request{};
-from_protobuf(#'ChangesRequest'{
-    since_seq = Since,
-    until_seq = Until
-}) ->
-    #changes_request{
-        since_seq = Since,
-        until_seq = Until
-    };
 from_protobuf(#'DBSyncMessage'{
     message_body = {_, MB}
 }) ->
@@ -141,60 +86,6 @@ from_protobuf(undefined) -> undefined.
 
 
 -spec to_protobuf(tuple()) -> tuple(); (undefined) -> undefined.
-to_protobuf(#dbsync_request{
-    message_body = MessageBody
-}) ->
-    {dbsync_request, #'DBSyncRequest'{
-        message_body = to_protobuf(MessageBody)
-    }};
-to_protobuf(#tree_broadcast{
-    message_body = MessageBody,
-    depth = Depth,
-    excluded_providers = ExcludedProv,
-    l_edge = LEdge,
-    r_edge = REgde,
-    request_id = ReqId,
-    space_id = SpaceId
-}) ->
-    {tree_broadcast, #'TreeBroadcast'{
-        message_body = to_protobuf(MessageBody),
-        depth = Depth,
-        l_edge = LEdge,
-        r_edge = REgde,
-        space_id = SpaceId,
-        request_id = ReqId,
-        excluded_providers = ExcludedProv
-    }};
-to_protobuf(#batch_update{
-    space_id = SpaceId,
-    since_seq = Since,
-    until_seq = Until,
-    changes_encoded = Changes
-}) ->
-    {batch_update, #'BatchUpdate'{
-        space_id = SpaceId,
-        since_seq = Since,
-        until_seq = Until,
-        changes_encoded = Changes
-    }};
-to_protobuf(#status_report{
-    space_id = SpaceId,
-    seq = SeqNum
-}) ->
-    {status_report, #'StatusReport'{
-        space_id = SpaceId,
-        seq_num = SeqNum
-    }};
-to_protobuf(#status_request{}) ->
-    {status_request, #'StatusRequest'{}};
-to_protobuf(#changes_request{
-    since_seq = Since,
-    until_seq = Until
-}) ->
-    {changes_request, #'ChangesRequest'{
-        since_seq = Since,
-        until_seq = Until
-    }};
 to_protobuf(#dbsync_message{
     message_body = MB
 }) ->

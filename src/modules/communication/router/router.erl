@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -17,7 +17,6 @@
 -include("proto/oneclient/client_messages.hrl").
 -include("proto/oneclient/diagnostic_messages.hrl").
 -include("proto/oneclient/proxyio_messages.hrl").
--include("proto/oneprovider/dbsync_messages.hrl").
 -include("proto/oneprovider/dbsync_messages2.hrl").
 -include("proto/oneprovider/provider_rpc_messages.hrl").
 -include("proto/oneprovider/provider_messages.hrl").
@@ -302,13 +301,6 @@ answer_or_delegate(Msg = #client_message{
     Node = read_write_req:get_proxyio_node(file_id:guid_to_uuid(FileGuid)),
     Req = {proxyio_request, get_session_id(Msg), ProxyIORequest},
     delegate_request({fslogic_worker, Node}, Req, Id, RIB);
-
-answer_or_delegate(Msg = #client_message{
-    message_id = MsgId,
-    message_body = #dbsync_request{} = DBSyncRequest
-}, RIB) ->
-    Req = {dbsync_request, get_session_id(Msg), DBSyncRequest},
-    delegate_request(dbsync_worker, Req, MsgId, RIB);
 
 answer_or_delegate(Msg, _) ->
     event_router:route_message(Msg).
