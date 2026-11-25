@@ -81,16 +81,6 @@ from_protobuf(#'ProcessingStatus'{code = Code}) ->
 %% DIAGNOSTIC
 from_protobuf(#'Ping'{data = Data}) ->
     #ping{data = Data};
-from_protobuf(#'GetProtocolVersion'{}) ->
-    #get_protocol_version{};
-from_protobuf(#'ProtocolVersion'{
-    major = Major,
-    minor = Minor
-}) ->
-    #protocol_version{
-        major = Major,
-        minor = Minor
-    };
 from_protobuf(#'GetConfiguration'{}) ->
     #get_configuration{};
 
@@ -190,14 +180,6 @@ to_protobuf(#processing_status{code = Code}) ->
 %% DIAGNOSTIC
 to_protobuf(#pong{data = Data}) ->
     {pong, #'Pong'{data = Data}};
-to_protobuf(#protocol_version{
-    major = Major,
-    minor = Minor
-}) ->
-    {protocol_version, #'ProtocolVersion'{
-        major = Major,
-        minor = Minor
-    }};
 to_protobuf(#configuration{
     root_guid = RootGuid,
     subscriptions = Subs,

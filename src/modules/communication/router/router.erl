@@ -207,15 +207,6 @@ answer_or_delegate(#client_message{
     }};
 
 answer_or_delegate(#client_message{
-    message_id = MsgId,
-    message_body = #get_protocol_version{}
-}, _) ->
-    {ok, #server_message{
-        message_id = MsgId,
-        message_body = #protocol_version{}
-    }};
-
-answer_or_delegate(#client_message{
     message_id = #message_id{issuer = ProviderId} = MsgId,
     message_body = #generate_rtransfer_conn_secret{secret = PeerSecret}
 }, _) ->

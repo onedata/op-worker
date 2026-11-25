@@ -75,7 +75,6 @@
     emit_file_written_event/5,
     get_subscriptions/1, get_subscriptions/2, get_subscriptions/3,
 
-    get_protocol_version/1, get_protocol_version/2,
     generate_rtransfer_conn_secret/1, generate_rtransfer_conn_secret/2,
 
     ping/1, ping/2
@@ -797,27 +796,6 @@ get_subscriptions(Conn, ChosenSubscriptions, MsgId) ->
     end.
 
 
-
-
-get_protocol_version(Conn) ->
-    get_protocol_version(Conn, ?MSG_ID).
-
-get_protocol_version(Conn, MsgId) ->
-    Msg = #'ClientMessage'{
-        message_id = MsgId,
-        message_body = {get_protocol_version, #'GetProtocolVersion'{}}
-    },
-    RawMsg = messages:encode_msg(Msg),
-    ok = ssl:send(Conn, RawMsg),
-
-    #'ServerMessage'{message_body = {_, #'ProtocolVersion'{
-        major = Major, minor = Minor
-    }}} = ?assertMatch(#'ServerMessage'{
-        message_id = MsgId,
-        message_body = {protocol_version, #'ProtocolVersion'{}}
-    }, receive_server_message()),
-
-    {Major, Minor}.
 
 
 generate_rtransfer_conn_secret(Conn) ->

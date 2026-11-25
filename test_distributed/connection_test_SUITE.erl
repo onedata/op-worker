@@ -45,7 +45,6 @@
     python_client_test/1,
     multi_connection_test/1,
 
-    protobuf_message_test/1,
     sequential_ping_pong_test/1,
     multi_ping_pong_test/1,
 
@@ -77,7 +76,6 @@
     python_client_test,
     multi_connection_test,
 
-    protobuf_message_test,
     sequential_ping_pong_test,
     multi_ping_pong_test,
 
@@ -268,16 +266,6 @@ multi_connection_test_base(Config) ->
         ?assert(is_binary(SessId))
     end, Connections),
     lists:foreach(fun({ok, {Sock, _}}) -> ssl:close(Sock) end, Connections).
-
-
-protobuf_message_test(Config) ->
-    % given
-    [Worker1 | _] = ?config(op_worker_nodes, Config),
-    {ok, {Sock, _}} = fuse_test_utils:connect_via_token(Worker1),
-    {Major, Minor} = fuse_test_utils:get_protocol_version(Sock),
-    ?assert(is_integer(Major)),
-    ?assert(is_integer(Minor)),
-    ok = ssl:close(Sock).
 
 
 sequential_ping_pong_test(Config) ->

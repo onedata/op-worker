@@ -171,10 +171,6 @@ translate_proxyio_request_remote_write_from_protobuf_test() ->
                 [#'ByteSequence'{offset = 2, data = <<"data">>}]}}
         })).
 
-translate_get_protocol_version_from_protobuf_test() ->
-    {Internal, Protobuf} = get_get_protocol_version(),
-    ?assertEqual(Internal, clproto_translator:from_protobuf(Protobuf)).
-
 %%--------------------------------------------------------------------
 %% tests for translate_to_protobuf() function
 %%--------------------------------------------------------------------
@@ -273,29 +269,6 @@ translate_pong_to_protobuf_test() ->
     ?assertEqual({pong, #'Pong'{data = some_atom}},
         clproto_translator:to_protobuf(#pong{data = some_atom})
     ).
-
-translate_protocol_version_to_protobuf_test() ->
-    ?assertEqual({protocol_version, #'ProtocolVersion'{
-        major = 3.0,
-        minor = 1.1
-    }}, clproto_translator:to_protobuf(#protocol_version{
-        major = 3.0,
-        minor = 1.1
-    })),
-    ?assertEqual({protocol_version, #'ProtocolVersion'{
-        major = 4,
-        minor = 2
-    }}, clproto_translator:to_protobuf(#protocol_version{
-        major = 4,
-        minor = 2
-    })),
-    ?assertEqual({protocol_version, #'ProtocolVersion'{
-        major = 3.4,
-        minor = none
-    }}, clproto_translator:to_protobuf(#protocol_version{
-        major = 3.4,
-        minor = none
-    })).
 
 translate_proxyio_response_remote_data_to_protobuf_test() ->
     ?assertEqual(
@@ -399,8 +372,5 @@ get_end_of_message_stream() ->
 
 get_ping(Data) ->
     {#ping{data = Data}, #'Ping'{data = Data}}.
-
-get_get_protocol_version() ->
-    {#get_protocol_version{}, #'GetProtocolVersion'{}}.
 
 -endif.

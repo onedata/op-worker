@@ -67,8 +67,6 @@ from_protobuf(#'ProcessingStatus'{} = Msg) -> clproto_connection_translator:from
 
 %% DIAGNOSTIC
 from_protobuf(#'Ping'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
-from_protobuf(#'GetProtocolVersion'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
-from_protobuf(#'ProtocolVersion'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 from_protobuf(#'GetConfiguration'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 
 
@@ -142,7 +140,6 @@ to_protobuf(#processing_status{} = Msg) -> clproto_connection_translator:to_prot
 
 %% DIAGNOSTIC
 to_protobuf(#pong{} = Msg) -> clproto_connection_translator:to_protobuf(Msg);
-to_protobuf(#protocol_version{} = Msg) -> clproto_connection_translator:to_protobuf(Msg);
 to_protobuf(#configuration{} = Msg) -> clproto_connection_translator:to_protobuf(Msg);
 
 
