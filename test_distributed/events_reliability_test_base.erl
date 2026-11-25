@@ -50,8 +50,6 @@
 -define(TEST_DATA, <<"TEST_DATA">>).
 -define(TEST_DATA_SIZE, size(?TEST_DATA)).
 
--define(PROVIDER_ID(__Node), rpc:call(__Node, oneprovider, get_id, [])).
-
 -define(FLUSH_TIMEOUT, timer:seconds(10)).
 
 -define(SMALL_NUM_OF_ATTEMPTS, 5).
@@ -339,7 +337,7 @@ end_per_testcase(_Case, Config) ->
 
 flush_events(Worker, SessionId, SubscriptionId, ExpCode) ->
     RecvRef = rpc:call(Worker, event, flush, [
-        ?PROVIDER_ID(Worker), undefined, integer_to_binary(SubscriptionId), self(), SessionId
+        undefined, integer_to_binary(SubscriptionId), self(), SessionId
     ]),
     ExpResult = case ExpCode of
         ok -> ok;

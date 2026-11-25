@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2016 ACK CYFRONET AGH
+%%% @copyright (C) 2016-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -910,7 +910,7 @@ fsync_insecure(UserCtx, FileCtx, DataOnly, HandleId) ->
 flush_event_queue(UserCtx, FileCtx) ->
     SessId = user_ctx:get_session_id(UserCtx),
     FileGuid = file_ctx:get_logical_guid_const(FileCtx),
-    case lfm_event_controller:flush_event_queue(SessId, oneprovider:get_id(), FileGuid) of
+    case lfm_event_controller:flush_event_queue(SessId, FileGuid) of
         ok ->
             #fuse_response{
                 status = #status{code = ?OK}

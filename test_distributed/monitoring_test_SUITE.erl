@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Michal Wrona
-%%% @copyright (C) 2016 ACK CYFRONET AGH
+%%% @copyright (C) 2016-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -173,7 +173,6 @@ monitoring_test(Config) ->
     Ref = make_ref(),
     ProviderId = ?GET_PROVIDER_ID(Worker),
     rpc:call(Worker, event, flush, [#flush_events{
-        provider_id = ?GET_PROVIDER_ID(Worker),
         subscription_id = ?MONITORING_SUB_ID,
         notify = fun(_) -> Self ! {Ref, ok} end
     }, ?ROOT_SESS_ID]),
