@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -19,7 +19,6 @@
     client_tokens :: auth_manager:client_tokens(),
     nonce :: binary(),
     version :: binary(),
-    compatible_oneprovider_versions :: [binary()],
     session_mode :: session:mode(),
     client_type :: undefined | session:client_type(),
     client_options :: [session:client_option()],

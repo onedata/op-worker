@@ -67,13 +67,12 @@ translate_write_event_from_protobuf_test() ->
 
 translate_client_handshake_request_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, [<<"18.01.01">>, <<"18.01.02">>]),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
     ?assertEqual(Internal, clproto_translator:from_protobuf(Protobuf)).
 
 translate_client_handshake_request_client_type_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    CompOpVersions = [<<"18.01.01">>, <<"18.01.02">>],
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, CompOpVersions),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
 
     lists:foreach(fun({ProtoType, ExpectedType}) ->
         ProtobufWithType = Protobuf#'ClientHandshakeRequest'{client_type = ProtoType},
@@ -88,8 +87,7 @@ translate_client_handshake_request_client_type_from_protobuf_test() ->
 
 translate_client_handshake_request_client_options_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    CompOpVersions = [<<"18.01.01">>, <<"18.01.02">>],
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, CompOpVersions),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
 
     Options = [
         #'ClientOption'{name = <<"host">>, value = <<"example.com">>},
@@ -109,8 +107,7 @@ translate_client_handshake_request_client_options_from_protobuf_test() ->
 
 translate_client_handshake_request_client_system_properties_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    CompOpVersions = [<<"18.01.01">>, <<"18.01.02">>],
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, CompOpVersions),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
 
     SystemProperties = [
         #'ClientSystemProperty'{name = <<"os.name">>, value = <<"Linux">>},
@@ -347,12 +344,12 @@ get_token_auth(Val) ->
         #'Macaroon'{macaroon = Val}
     }.
 
-get_client_handshake_request(Token, Nonce, CompOpVersions) ->
+get_client_handshake_request(Token, Nonce) ->
     {Internal, Protobuf} = get_token_auth(Token),
     {
-        #client_handshake_request{client_tokens = Internal, nonce = Nonce, compatible_oneprovider_versions = CompOpVersions,
+        #client_handshake_request{client_tokens = Internal, nonce = Nonce,
             session_mode = normal, client_options = [], client_system_properties = []},
-        #'ClientHandshakeRequest'{macaroon = Protobuf, session_id = Nonce, compatible_oneprovider_versions = CompOpVersions, session_mode = 'NORMAL'}
+        #'ClientHandshakeRequest'{macaroon = Protobuf, session_id = Nonce, session_mode = 'NORMAL'}
     }.
 
 get_provider_handshake_request(ProviderId, Token) ->
