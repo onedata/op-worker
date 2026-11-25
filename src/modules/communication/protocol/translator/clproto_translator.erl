@@ -47,7 +47,6 @@ from_protobuf(#'Status'{} = Msg) -> clproto_common_translator:from_protobuf(Msg)
 
 %% EVENT
 from_protobuf(#'Events'{} = Msg) -> clproto_event_translator:from_protobuf(Msg);
-from_protobuf(#'FlushEvents'{} = Msg) -> clproto_event_translator:from_protobuf(Msg);
 
 
 %% SUBSCRIPTION

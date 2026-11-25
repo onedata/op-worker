@@ -74,7 +74,6 @@
     emit_file_read_event/5,
     emit_file_written_event/5,
     get_subscriptions/1, get_subscriptions/2, get_subscriptions/3,
-    flush_events/3, flush_events/4,
 
     get_protocol_version/1, get_protocol_version/2,
     generate_rtransfer_conn_secret/1, generate_rtransfer_conn_secret/2,
@@ -798,27 +797,6 @@ get_subscriptions(Conn, ChosenSubscriptions, MsgId) ->
     end.
 
 
-flush_events(Conn, ProviderId, SubscriptionId) ->
-    flush_events(Conn, ProviderId, SubscriptionId, ok).
-
-flush_events(Conn, ProviderId, SubscriptionId, Code) ->
-    flush_events(Conn, ProviderId, SubscriptionId, ?MSG_ID, Code).
-
-flush_events(Conn, ProviderId, SubscriptionId, MsgId, Code) ->
-    Msg = #'ClientMessage'{
-        message_id = MsgId,
-        message_body = {flush_events, #'FlushEvents'{
-            provider_id = ProviderId,
-            context = term_to_binary(?IRRELEVANT_FIELD_VALUE),
-            subscription_id = SubscriptionId
-        }}
-    },
-    RawMsg = messages:encode_msg(Msg),
-    ok = ssl:send(Conn, RawMsg),
-
-    ?assertMatch(#'ServerMessage'{message_body = {status, #'Status'{
-        code = Code
-    }}, message_id = MsgId}, receive_server_message([], 10), ?ATTEMPTS).
 
 
 get_protocol_version(Conn) ->

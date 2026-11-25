@@ -32,16 +32,6 @@ from_protobuf(#'Event'{type = {_, Record}}) ->
     #event{type = from_protobuf(Record)};
 from_protobuf(#'Events'{events = Evts}) ->
     #events{events = [from_protobuf(Evt) || Evt <- Evts]};
-from_protobuf(#'FlushEvents'{
-    provider_id = ProviderId,
-    subscription_id = SubscriptionId,
-    context = Ctx
-}) ->
-    #flush_events{
-        provider_id = ProviderId,
-        subscription_id = integer_to_binary(SubscriptionId),
-        context = Ctx
-    };
 from_protobuf(#'FileReadEvent'{
     counter = Counter,
     file_uuid = FileGuid,
