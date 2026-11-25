@@ -146,14 +146,6 @@ to_protobuf(#fuse_response{
         status = StatProto,
         fuse_response = to_protobuf(FuseResponse)
     }};
-to_protobuf(#child_link{
-    guid = FileGuid,
-    name = Name
-}) ->
-    #'ChildLink'{
-        uuid = FileGuid,
-        name = Name
-    };
 to_protobuf(#file_attr{} = FileAttr) ->
     TranslatedXattrs =
         maps:fold(fun(XattrName, XattrValue, Acc) ->
@@ -196,15 +188,6 @@ to_protobuf(#xattr{
     }};
 to_protobuf(#xattr_list{names = Names}) ->
     {xattr_list, #'XattrList'{names = Names}};
-to_protobuf(#file_children{
-    child_links = FileEntries,
-    pagination_token = PaginationToken
-}) ->
-    {file_children, #'FileChildren'{
-        child_links = [to_protobuf(E) || E <- FileEntries],
-        index_token = file_listing:encode_pagination_token(PaginationToken),
-        is_last = file_listing:is_finished(PaginationToken)
-    }};
 to_protobuf(#file_children_attrs{
     child_attrs = Children,
     pagination_token = ListingToken

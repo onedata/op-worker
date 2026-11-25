@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -22,12 +22,6 @@
 -define(FORCE_PROXY_HELPER_MODE, 'FORCE_PROXY').
 -define(FORCE_DIRECT_HELPER_MODE, 'FORCE_DIRECT').
 
-%% @TODO VFS-11299 deprecated, left for compatibility with oneclient
--record(child_link, {
-    guid :: fslogic_worker:file_guid(),
-    name :: binary()
-}).
-
 -record(get_file_attr, {
     attributes = [] :: [onedata_file:attr_name()]
 }).
@@ -38,11 +32,6 @@
 -record(get_child_attr, {
     name :: file_meta:name(),
     attributes = [] :: [onedata_file:attr_name()]
-}).
-
-%% @TODO VFS-11299 deprecated, left for compatibility with oneclient
--record(get_file_children, {
-    listing_options :: file_listing:options()
 }).
 
 -record(get_file_children_attrs, {
@@ -202,7 +191,7 @@
 
 -type file_request_type() ::
     #get_file_attr{} | #get_file_references{} |
-    #get_file_children{} | #get_file_children_attrs{} |
+    #get_file_children_attrs{} |
     #create_dir{} | #delete_file{} | #move_to_trash{} |
     #update_times{} | #change_mode{} |
     #rename{} | #create_file{} | #make_file{} |
@@ -312,11 +301,6 @@
     fuse_request :: fuse_request_type()
 }).
 
--record(file_children, {
-    child_links :: [#child_link{}],
-    pagination_token :: file_listing:pagination_token()
-}).
-
 -record(file_children_attrs, {
     child_attrs :: [#file_attr{}],
     pagination_token :: file_listing:pagination_token()
@@ -423,7 +407,7 @@
 }).
 
 -type fuse_response_type() ::
-    #file_attr{} | #file_references{} | #file_children{} | #file_location{} | #helper_params{} |
+    #file_attr{} | #file_references{} | #file_location{} | #helper_params{} |
     #storage_test_file{} | #dir{} | #sync_response{} | #file_created{} |
     #file_opened{} | #file_renamed{} | #guid{} | #xattr_list{} | #xattr{} |
     #file_children_attrs{} | #file_location_changed{} |

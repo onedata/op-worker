@@ -418,14 +418,6 @@ generate_get_children_attrs_message(RootGuid, MsgId) ->
     }},
     generate_fuse_request_message(MsgId, FuseRequest).
 
-generate_get_children_message(RootGuid, MsgId) ->
-    FuseRequest = {file_request, #'FileRequest'{
-        context_guid = RootGuid,
-        file_request = {get_file_children,
-            #'GetFileChildren'{offset = 0, size = 100}}
-    }},
-    generate_fuse_request_message(MsgId, FuseRequest).
-
 generate_fsync_message(RootGuid, MsgId) ->
     generate_fsync_message(RootGuid, undefined, false, MsgId).
 
@@ -696,10 +688,10 @@ ls(Conn, DirId) ->
     ls(Conn, DirId, ?MSG_ID).
 
 ls(Conn, DirId, MsgId) ->
-    ok = ssl:send(Conn, generate_get_children_message(DirId, MsgId)),
+    ok = ssl:send(Conn, generate_get_children_attrs_message(DirId, MsgId)),
     #'ServerMessage'{message_body = {fuse_response, #'FuseResponse'{
-        fuse_response = {file_children, #'FileChildren'{
-            child_links = ChildLinks
+        fuse_response = {file_children_attrs, #'FileChildrenAttrs'{
+            child_attrs = ChildAttrs
         }}
     }}} = ?assertMatch(#'ServerMessage'{
         message_body = {fuse_response, #'FuseResponse'{
@@ -707,7 +699,7 @@ ls(Conn, DirId, MsgId) ->
         },
         message_id = MsgId
     }, receive_server_message()),
-    ChildLinks.
+    ChildAttrs.
 
 
 emit_file_read_event(Conn, StreamId, Seq, FileGuid, Blocks) ->

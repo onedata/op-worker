@@ -77,7 +77,7 @@
 -define(EXOMETER_TIME_NAME(Param), ?exometer_name(?MODULE, time,
     list_to_atom(atom_to_list(Param) ++ "_time"))).
 -define(EXOMETER_COUNTERS, [get_file_attr, get_child_attr, change_mode,
-    update_times, delete_file, create_dir, get_file_children,
+    update_times, delete_file, create_dir,
     get_file_children_attrs, rename, create_file, make_file, open_file, release,
     get_file_location, truncate, synchronize_block,
     synchronize_block_and_compute_checksum, get_xattr, set_xattr, remove_xattr,
@@ -107,7 +107,6 @@
     read_symlink,
 
     get_file_attr,
-    get_file_children,
     get_child_attr,
     get_file_children_attrs
 ]).
@@ -580,8 +579,6 @@ handle_file_request(UserCtx, #move_to_trash{emit_events = EmitEvents}, FileCtx) 
     delete_req:delete_using_trash(UserCtx, FileCtx, EmitEvents);
 handle_file_request(UserCtx, #create_dir{name = Name, mode = Mode}, ParentFileCtx) ->
     dir_req:mkdir(UserCtx, ParentFileCtx, Name, Mode);
-handle_file_request(UserCtx, #get_file_children{listing_options = ListingOpts}, FileCtx) ->
-    dir_req:list_children(UserCtx, FileCtx, ListingOpts);
 handle_file_request(UserCtx, #get_file_children_attrs{
     listing_options = ListingOpts,
     attributes = Attributes

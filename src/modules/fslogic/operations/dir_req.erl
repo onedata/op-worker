@@ -32,11 +32,6 @@
     list_recursively/4
 ]).
 
-%% Deprecated API
--export([
-    list_children/3
-]).
-
 -type recursive_listing_opts() :: #{
     % NOTE: pagination_token and start_after_path are mutually exclusive
     pagination_token => recursive_listing:pagination_token(),
@@ -93,21 +88,6 @@ create_dir_at_path(UserCtx, RootFileCtx, Path) ->
             _ -> erlang:apply(erlang, Class, [Reason])
         end
     end.
-
-
-%% @TODO VFS-11299 deprecated, left for compatibility with oneclient
--spec list_children(user_ctx:ctx(), file_ctx:ctx(), file_listing:options()) ->
-    fslogic_worker:fuse_response().
-list_children(UserCtx, FileCtx0, ListOpts) ->
-    #fuse_response{status = #status{code = ?OK}, fuse_response = FuseResponse} =
-        list_children_attrs(UserCtx, FileCtx0, ListOpts, [?attr_guid, ?attr_name]),
-    #file_children_attrs{child_attrs = ChildrenAttrs, pagination_token = PaginationToken} = FuseResponse,
-    #fuse_response{status = #status{code = ?OK},
-        fuse_response = #file_children{
-            child_links = [#child_link{name = Name, guid = Guid} || #file_attr{name = Name, guid = Guid} <- ChildrenAttrs],
-            pagination_token = PaginationToken
-        }
-    }.
 
 
 -spec list_children_attrs(user_ctx:ctx(), file_ctx:ctx(), file_listing:options(), [onedata_file:attr_name()]) ->

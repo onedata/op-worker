@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Michal Stanisz
-%%% @copyright (C) 2024 ACK CYFRONET AGH
+%%% @copyright (C) 2024-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -27,7 +27,7 @@
     #get_fs_stats{},  #multipart_upload_request{},
 
     % FILE REQUEST
-    #get_file_attr{}, #get_file_references{}, #get_file_children{}, #get_file_children_attrs{},
+    #get_file_attr{}, #get_file_references{}, #get_file_children_attrs{},
     #create_dir{}, #delete_file{}, #move_to_trash{}, #update_times{}, #change_mode{},
     #rename{}, #create_file{}, #make_file{}, #make_link{}, #make_symlink{}, #open_file{}, #get_file_location{},
     #read_symlink{}, #resolve_symlink{}, #release{}, #truncate{}, #synchronize_block{},
