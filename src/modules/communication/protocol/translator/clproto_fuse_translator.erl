@@ -123,14 +123,6 @@ from_protobuf(#'FileLocation'{} = Record) ->
                 #file_block{offset = Offset, size = Size}
             end, Record#'FileLocation'.blocks)
     };
-from_protobuf(#'FSync'{
-    data_only = DataOnly,
-    handle_id = HandleId
-}) ->
-    #fsync{
-        data_only = DataOnly,
-        handle_id = HandleId
-    };
 
 
 %% FILE REQUEST
