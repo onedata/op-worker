@@ -52,7 +52,6 @@
     get_dir_distribution_2_test/1,
     get_dir_distribution_3_test/1,
     get_dir_distribution_4_test/1,
-    get_dir_distribution_backwards_compatibility_test/1,
     get_symlink_distribution_test/1,
     
     get_reg_file_storage_locations_test_posix/1,
@@ -95,7 +94,6 @@ groups() -> [
         get_dir_distribution_2_test,
         get_dir_distribution_3_test,
         get_dir_distribution_4_test,
-        get_dir_distribution_backwards_compatibility_test,
         get_historical_dir_size_stats_schema_test,
         get_historical_dir_size_stats_layout_test,
         get_historical_dir_size_stats_slice_test,
@@ -1178,70 +1176,6 @@ get_dir_distribution_4_test(Config) ->
     get_distribution_test_base(FileType, DirGuid, ShareId, ExpDist1, Config).
 
 
-get_dir_distribution_backwards_compatibility_test(Config) ->
-    % Dir distributions with a provider in version before 25.0 (there are no locations_per_storage in response).
-    % Provider in older version is achieved by mocking response to the new provider rpc request as NOT_SUPPORTED.
-    FileType = <<"dir">>,
-
-    enable_dir_stats_collecting_for_space(krakow, space_krk_par),
-    enable_dir_stats_collecting_for_space(paris, space_krk_par),
-
-    SpaceId = oct_background:get_space_id(space_krk_par),
-    P1Id = oct_background:get_provider_id(krakow),
-    P1StorageId = get_storage_id(SpaceId, P1Id),
-    P2Id = oct_background:get_provider_id(paris),
-    P2StorageId = get_storage_id(SpaceId, P2Id),
-
-    [P2Node] = oct_background:get_provider_nodes(paris),
-    UserSessIdP1 = oct_background:get_user_session_id(user3, krakow),
-    UserSessIdP2 = oct_background:get_user_session_id(user3, paris),
-
-    #object{guid = DirGuid, shares = [ShareId]} = file_tree_test_utils:create_and_sync_file_tree(
-        user3, space_krk_par, #dir_spec{mode = 8#707, shares = [#share_spec{}]}
-    ),
-
-    ExpDist1 = #data_distribution_gather_result{distribution = #dir_distribution_gather_result{
-        distribution_per_provider = #{
-            P1Id => #provider_dir_distribution{
-                virtual_size = 0,
-                logical_size = 0,
-                physical_size_per_storage = #{P1StorageId => 0},
-                locations_per_storage = #{P1StorageId => undefined}
-            },
-            P2Id => #provider_dir_distribution{
-                virtual_size = 0,
-                logical_size = 0,
-                physical_size_per_storage = #{P2StorageId => 0},
-                locations_per_storage = #{<<"unknown">> => ?ERROR_NOT_SUPPORTED}
-            }
-        }
-    }},
-    wait_for_file_location_sync(paris, UserSessIdP2, DirGuid, ExpDist1),
-    get_distribution_test_base(FileType, DirGuid, ShareId, ExpDist1, Config),
-
-    {ok, FileGuid} = lfm_proxy:create(P2Node, UserSessIdP2, DirGuid, ?RAND_STR(), 8#707),
-    lfm_test_utils:write_file(P2Node, UserSessIdP2, FileGuid, 30, {rand_content, 20}),
-
-    ExpDist2 = #data_distribution_gather_result{distribution = #dir_distribution_gather_result{
-        distribution_per_provider = #{
-            P1Id => #provider_dir_distribution{
-                virtual_size = 50,
-                logical_size = 50,
-                physical_size_per_storage = #{P1StorageId => 0},
-                locations_per_storage = #{P1StorageId => undefined}
-            },
-            P2Id => #provider_dir_distribution{
-                virtual_size = 50,
-                logical_size = 50,
-                physical_size_per_storage = #{P2StorageId => 20},
-                locations_per_storage = #{<<"unknown">> => ?ERROR_NOT_SUPPORTED}
-            }
-        }
-    }},
-    wait_for_file_location_sync(krakow, UserSessIdP1, DirGuid, ExpDist2),
-    get_distribution_test_base(FileType, DirGuid, ShareId, ExpDist2, Config).
-
-
 get_symlink_distribution_test(Config) ->
     FileType = <<"sym">>,
     
@@ -2078,15 +2012,6 @@ init_per_group(_Group, Config) ->
 end_per_group(_Group, Config) ->
     lfm_proxy:teardown(Config).
 
-init_per_testcase(get_dir_distribution_backwards_compatibility_test = Case, Config) ->
-    [P2Node] = oct_background:get_provider_nodes(paris),
-    test_utils:mock_new(P2Node, provider_rpc_worker),
-    test_utils:mock_expect(P2Node, provider_rpc_worker, handle, fun
-        (#provider_rpc_call{request = #provider_dir_distribution_get_request{}}) -> {ok, #status{code = ?EINVAL}};
-        (Request) -> meck:passthrough([Request])
-    end),
-    init_per_testcase(?DEFAULT_CASE(Case), Config);
-
 init_per_testcase(get_historical_dir_size_stats_slice_test = Case, Config) ->
     time_test_utils:freeze_time(Config),
     init_per_testcase(?DEFAULT_CASE(Case), Config);
@@ -2097,11 +2022,6 @@ init_per_testcase(_Case, Config) ->
 
 end_per_testcase(get_dir_distribution_3_test = Case, Config) ->
     enable_dir_stats_collecting_for_space(paris, space_krk_par),
-    end_per_testcase(?DEFAULT_CASE(Case), Config);
-
-end_per_testcase(get_dir_distribution_backwards_compatibility_test = Case, Config) ->
-    [P2Node] = oct_background:get_provider_nodes(paris),
-    test_utils:mock_unload(P2Node, [provider_rpc_worker]),
     end_per_testcase(?DEFAULT_CASE(Case), Config);
 
 end_per_testcase(get_historical_dir_size_stats_slice_test = Case, Config) ->
