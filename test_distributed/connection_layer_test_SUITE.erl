@@ -48,6 +48,7 @@
 
     send_test/1,
     communicate_test/1,
+    status_without_error_carries_posix_error_test/1,
 
     client_keepalive_test/1,
     heartbeats_test/1,
@@ -68,6 +69,7 @@
 
     send_test,
     communicate_test,
+    status_without_error_carries_posix_error_test,
 
     client_keepalive_test,
     heartbeats_test,
@@ -267,19 +269,12 @@ send_test(Config) ->
 
     % In case of errors send_sync should try sending via other connections
     mock_ranch_ssl_to_fail_once(Workers),
-    Description = <<"desc">>,
-    ServerMsgInternal = #server_message{message_body = #status{
-        code = ?OK,
-        description = Description
-    }},
+    ServerMsgInternal = #server_message{message_body = #status{code = ?OK}},
     ?assertMatch(ok, send_msg(Worker1, SessionId, ServerMsgInternal)),
 
     ?assertMatch(#'ServerMessage'{
         message_id = undefined,
-        message_body = {status, #'Status'{
-            code = ?OK,
-            description = Description
-        }}
+        message_body = {status, #'Status'{code = ?OK}}
     }, fuse_test_utils:receive_server_message()),
 
     unmock_ranch_ssl(Worker1),
@@ -290,10 +285,7 @@ send_test(Config) ->
 communicate_test(Config) ->
     % given
     [Worker1 | _] = ?config(op_worker_nodes, Config),
-    Status = #status{
-        code = ?OK,
-        description = <<"desc">>
-    },
+    Status = #status{code = ?OK},
     {ok, MsgId} = rpc:call(Worker1, clproto_message_id, generate, [self()]),
     ServerMsgInternal = #server_message{
         message_id = MsgId,
@@ -316,6 +308,31 @@ communicate_test(Config) ->
     ?assertReceivedMatch(#client_message{
         message_id = MsgId, message_body = Status
     }, ?TIMEOUT),
+
+    ok = ssl:close(Sock).
+
+
+% A status built with a code alone still leaves the provider with an error:
+% the POSIX error of that code.
+status_without_error_carries_posix_error_test(Config) ->
+    [Worker1 | _] = ?config(op_worker_nodes, Config),
+    {ok, {Sock, SessId}} = fuse_test_utils:connect_as_user(
+        Config, Worker1, <<"user1">>, [{active, true}]
+    ),
+    SpaceDirGuid = get_guid(Worker1, SessId, <<"/space_name1">>),
+    initializer:remove_pending_messages(),
+
+    GetXattr = fun(Name) ->
+        fuse_test_utils:send_failing_fuse_request(Sock, {file_request, #'FileRequest'{
+            context_guid = SpaceDirGuid,
+            file_request = {get_xattr, #'GetXattr'{name = Name, inherited = false}}
+        }})
+    end,
+
+    % a status that the request's handler builds
+    ?assertMatch({?ENOATTR, ?ERR_POSIX(?ENOATTR)}, GetXattr(<<"missing_xattr">>)),
+    % a status made of a thrown errno, which is no error of the catalog
+    ?assertMatch({?EPERM, ?ERR_POSIX(?EPERM)}, GetXattr(<<"cdmi_reserved">>)),
 
     ok = ssl:close(Sock).
 
@@ -588,6 +605,12 @@ init_per_testcase(closing_last_connection_should_cancel_all_session_transfers_te
     % Shorten ttl to force quicker client session removal
     init_per_testcase(heartbeats_test, [{fuse_session_grace_period_seconds, 10} | Config]);
 
+init_per_testcase(status_without_error_carries_posix_error_test, Config) ->
+    ssl:start(),
+    initializer:remove_pending_messages(),
+    mock_auth_manager(Config),
+    initializer:create_test_users_and_spaces(?TEST_FILE(Config, "env_desc.json"), Config);
+
 init_per_testcase(_Case, Config) ->
     Workers = ?config(op_worker_nodes, Config),
     ssl:start(),
@@ -636,6 +659,11 @@ end_per_testcase(socket_timeout_test, Config) ->
             proto_connection_timeout, timer:hours(24))
     end, Workers),
     end_per_testcase(heartbeats_test, Config);
+
+end_per_testcase(status_without_error_carries_posix_error_test, Config) ->
+    initializer:unmock_auth_manager(Config),
+    ssl:stop(),
+    initializer:clean_test_users_and_spaces_no_validate(Config);
 
 end_per_testcase(_Case, Config) ->
     Workers = ?config(op_worker_nodes, Config),

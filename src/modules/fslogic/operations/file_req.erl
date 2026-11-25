@@ -808,8 +808,7 @@ fsync_insecure(UserCtx, FileCtx, _DataOnly, undefined) ->
             Ans;
         _ ->
             #fuse_response{
-                status = #status{code = ?EAGAIN,
-                    description = <<"Blocks_flush_error">>}
+                status = #status{code = ?EAGAIN}
             }
     end;
 fsync_insecure(UserCtx, FileCtx, DataOnly, HandleId) ->
@@ -831,8 +830,7 @@ fsync_insecure(UserCtx, FileCtx, DataOnly, HandleId) ->
             Ans;
         _ ->
             #fuse_response{
-                status = #status{code = ?EAGAIN,
-                    description = <<"Blocks_flush_error">>}
+                status = #status{code = ?EAGAIN}
             }
     end.
 
@@ -853,8 +851,7 @@ flush_event_queue(UserCtx, FileCtx) ->
             };
         _ ->
             #fuse_response{
-                status = #status{code = ?EAGAIN,
-                    description = <<"Events_flush_error">>}
+                status = #status{code = ?EAGAIN}
             }
     end.
 

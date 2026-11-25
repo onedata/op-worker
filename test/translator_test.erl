@@ -40,8 +40,22 @@
 %%--------------------------------------------------------------------
 
 translate_status_from_protobuf_test() ->
-    {Internal, Protobuf} = get_status(?OK, <<1, 2, 3>>),
-    ?assertEqual(Internal, clproto_translator:from_protobuf(Protobuf)).
+    Error = ?ERR_SPACE_NOT_SUPPORTED_BY(<<"spaceId">>, <<"providerId">>),
+    ErrorJson = json_utils:encode(errors:to_json(Error)),
+
+    ?assertEqual(#status{code = ?OK}, clproto_translator:from_protobuf(#'Status'{code = ?OK})),
+    ?assertEqual(
+        #status{code = ?EINVAL, error = Error},
+        clproto_translator:from_protobuf(#'Status'{code = ?EINVAL, description = ErrorJson})
+    ),
+    ?assertEqual(
+        #status{code = ?EIO},
+        clproto_translator:from_protobuf(#'Status'{code = ?EIO})
+    ),
+    ?assertEqual(
+        #status{code = ?EIO},
+        clproto_translator:from_protobuf(#'Status'{code = ?EIO, description = <<"not a JSON">>})
+    ).
 
 translate_file_block_from_protobuf_test() ->
     {Internal, Protobuf} = get_file_block(0, 0),
@@ -173,12 +187,25 @@ translate_proxyio_request_remote_write_from_protobuf_test() ->
 %%--------------------------------------------------------------------
 
 translate_status_to_protobuf_test() ->
-    ?assertEqual({status, #'Status'{code = ?OK, description = <<"It's fine">>}},
-        clproto_translator:to_protobuf(#status{code = ?OK, description = <<"It's fine">>})
+    Error = ?ERR_SPACE_NOT_SUPPORTED_BY(<<"spaceId">>, <<"providerId">>),
+
+    ?assertEqual({status, #'Status'{code = ?OK}},
+        clproto_translator:to_protobuf(#status{code = ?OK})
     ),
-    ?assertEqual({status, #'Status'{code = ?EIO}},
-        clproto_translator:to_protobuf(#status{code = ?EIO})
+    % the code of a status may differ from the errno of the error it carries
+    ?assertEqual(
+        {status, #'Status'{code = ?ENXIO, description = json_utils:encode(errors:to_json(Error))}},
+        clproto_translator:to_protobuf(#status{code = ?ENXIO, error = Error})
     ).
+
+translate_status_without_error_to_protobuf_test_() ->
+    lists:map(fun(Code) ->
+        {atom_to_list(Code), fun() ->
+            {status, #'Status'{code = Code, description = Description}} =
+                clproto_translator:to_protobuf(#status{code = Code}),
+            ?assertMatch(?ERR_POSIX(Code), errors:from_json(json_utils:decode(Description)))
+        end}
+    end, errors:posix_codes()).
 
 translate_events_to_protobuf_test() ->
     ?assertEqual({events, #'Events'{events = [#'Event'{}]}},
@@ -270,22 +297,22 @@ translate_pong_to_protobuf_test() ->
 translate_proxyio_response_remote_data_to_protobuf_test() ->
     ?assertEqual(
         {proxyio_response, #'ProxyIOResponse'{
-            status = #'Status'{code = ?OK, description = <<"It's fine">>},
+            status = #'Status'{code = ?OK},
             proxyio_response = {remote_data, #'RemoteData'{data = <<"data">>}}
         }},
         clproto_translator:to_protobuf(#proxyio_response{
-            status = #status{code = ?OK, description = <<"It's fine">>},
+            status = #status{code = ?OK},
             proxyio_response = #remote_data{data = <<"data">>}
         })).
 
 translate_proxyio_response_remote_write_result_to_protobuf_test() ->
     ?assertEqual(
         {proxyio_response, #'ProxyIOResponse'{
-            status = #'Status'{code = ?OK, description = <<"It's fine">>},
+            status = #'Status'{code = ?OK},
             proxyio_response = {remote_write_result, #'RemoteWriteResult'{wrote = 42}}
         }},
         clproto_translator:to_protobuf(#proxyio_response{
-            status = #status{code = ?OK, description = <<"It's fine">>},
+            status = #status{code = ?OK},
             proxyio_response = #remote_write_result{wrote = 42}
         })).
 
@@ -297,10 +324,6 @@ translate_undefined_to_protobuf_test() ->
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
-
-get_status(Code, Description) ->
-    {#status{code = Code, description = Description},
-        #'Status'{code = Code, description = Description}}.
 
 get_file_block(0, 0) ->
     {#file_block{}, #'FileBlock'{}};

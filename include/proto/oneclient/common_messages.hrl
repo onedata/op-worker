@@ -17,7 +17,7 @@
 
 -record(status, {
     code :: od_error:errno(),
-    description :: undefined | binary()
+    error :: undefined | errors:error()
 }).
 
 -record(file_block, {

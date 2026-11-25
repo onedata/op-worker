@@ -513,17 +513,10 @@ sending_server_msg_via_incoming_connection_should_succeed(Config) ->
     [Worker1 | _] = ?config(op_worker_nodes, Config),
     {ok, {Sock, SessionId}} = fuse_test_utils:connect_via_token(Worker1),
 
-    Description = <<"desc">>,
-    ServerMsgInternal = #server_message{message_body = #status{
-        code = ?OK,
-        description = Description
-    }},
+    ServerMsgInternal = #server_message{message_body = #status{code = ?OK}},
     ServerMessageProtobuf = #'ServerMessage'{
         message_id = undefined,
-        message_body = {status, #'Status'{
-            code = ?OK,
-            description = Description
-        }}
+        message_body = {status, #'Status'{code = ?OK}}
     },
 
     % when
@@ -539,10 +532,7 @@ sending_client_msg_via_incoming_connection_should_fail(Config) ->
     [Worker1 | _] = ?config(op_worker_nodes, Config),
     {ok, {Sock, SessionId}} = fuse_test_utils:connect_via_token(Worker1),
 
-    ClientMsg = #client_message{message_body = #status{
-        code = ?OK,
-        description = <<"desc">>
-    }},
+    ClientMsg = #client_message{message_body = #status{code = ?OK}},
 
     % when
     ?assertMatch(
