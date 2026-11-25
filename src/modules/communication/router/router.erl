@@ -227,17 +227,6 @@ answer_or_delegate(#client_message{
     }};
 
 answer_or_delegate(Msg = #client_message{
-    message_body = FuseRequest = #fuse_request{
-        fuse_request = #file_request{
-            file_request = #storage_file_created{}
-        }}
-}, _) ->
-    % TODO VFS-5331
-    ok = worker_proxy:cast(fslogic_worker,
-        {fuse_request, get_session_id(Msg), FuseRequest}
-    );
-
-answer_or_delegate(Msg = #client_message{
     message_id = MsgId,
     message_body = #get_configuration{}
 }, RIB) ->

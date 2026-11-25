@@ -592,8 +592,6 @@ handle_file_request(UserCtx, #rename{
     rename_req:rename(UserCtx, SourceFileCtx, TargetParentFileCtx, TargetName);
 handle_file_request(UserCtx, #create_file{name = Name, flag = Flag, mode = Mode}, ParentFileCtx) ->
     file_req:create_file(UserCtx, ParentFileCtx, Name, Mode, Flag);
-handle_file_request(UserCtx, #storage_file_created{}, FileCtx) ->
-    file_req:storage_file_created(UserCtx, FileCtx);
 handle_file_request(UserCtx, #make_file{name = Name, mode = Mode}, ParentFileCtx) ->
     file_req:make_file(UserCtx, ParentFileCtx, Name, Mode);
 handle_file_request(UserCtx, #make_link{target_parent_guid = TargetParentGuid, target_name = Name}, TargetFileCtx) ->

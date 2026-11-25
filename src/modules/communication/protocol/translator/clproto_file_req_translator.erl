@@ -153,8 +153,6 @@ from_protobuf(#'ListXattr'{
         inherited = Inherited,
         show_internal = ShowInternal
     };
-from_protobuf(#'StorageFileCreated'{}) ->
-    #storage_file_created{};
 from_protobuf(#'MakeFile'{
     name = Name,
     mode = Mode

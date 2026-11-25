@@ -32,7 +32,7 @@
     #rename{}, #create_file{}, #make_file{}, #make_link{}, #make_symlink{}, #open_file{}, #get_file_location{},
     #read_symlink{}, #resolve_symlink{}, #release{}, #truncate{}, #synchronize_block{},
     #synchronize_block_and_compute_checksum{}, #block_synchronization_request{}, #get_child_attr{}, #get_xattr{},
-    #set_xattr{}, #remove_xattr{}, #list_xattr{}, #fsync{}, #storage_file_created{}, #open_file_with_extended_info{},
+    #set_xattr{}, #remove_xattr{}, #list_xattr{}, #fsync{}, #open_file_with_extended_info{},
     #get_file_attr_by_path{}, #create_path{}, #report_file_written{}, #report_file_read{}, #get_recursive_file_list{},
 
     % PROXYIO REQUEST

@@ -162,9 +162,6 @@
     handle_id :: undefined | binary()
 }).
 
--record(storage_file_created, {
-}).
-
 -record(get_file_attr_by_path, {
     path :: file_meta:path(),
     attributes = [] :: [onedata_file:attr_name()]
@@ -201,7 +198,7 @@
     #synchronize_block_and_compute_checksum{} | #block_synchronization_request{} |
     #get_child_attr{} | #get_xattr{} | #set_xattr{} | #remove_xattr{} |
     #list_xattr{} | #fsync{} |
-    #storage_file_created{} | #open_file_with_extended_info{} | 
+    #open_file_with_extended_info{} | 
     #get_file_attr_by_path{} | #create_path{} | #report_file_written{} | #report_file_read{} | 
     #get_recursive_file_list{}.
 

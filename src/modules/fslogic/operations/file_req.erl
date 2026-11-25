@@ -18,9 +18,9 @@
 -include_lib("ctool/include/logging.hrl").
 
 %% API
--export([create_file/5, storage_file_created/2, make_file/4, make_link/4, make_symlink/4,
+-export([create_file/5, make_file/4, make_link/4, make_symlink/4,
     get_file_location/2, open_file/3, open_file/4, open_file_insecure/4,
-    open_file_with_extended_info/3, storage_file_created_insecure/2,
+    open_file_with_extended_info/3,
     fsync/4, report_file_written/4, report_file_read/4, release/3, flush_event_queue/2]).
 
 %% Export for RPC
@@ -53,20 +53,6 @@ create_file(UserCtx, ParentFileCtx0, Name, Mode, Flag) ->
         [?TRAVERSE_ANCESTORS, ?OPERATIONS(?traverse_container_mask, ?add_object_mask)]
     ),
     create_file_insecure(UserCtx, ParentFileCtx1, Name, Mode, Flag).
-
-
-%%--------------------------------------------------------------------
-%% @equiv storage_file_created_insecure/5 with permission checks
-%% @end
-%%--------------------------------------------------------------------
--spec storage_file_created(user_ctx:ctx(), FileCtx :: file_ctx:ctx()) ->
-    fslogic_worker:fuse_response().
-storage_file_created(UserCtx, FileCtx0) ->
-    FileCtx1 = fslogic_authz:ensure_authorized(
-        UserCtx, FileCtx0,
-        [?TRAVERSE_ANCESTORS, ?OPERATIONS(?traverse_container_mask, ?add_object_mask)]
-    ),
-    storage_file_created_insecure(UserCtx, FileCtx1).
 
 
 %%--------------------------------------------------------------------
@@ -312,56 +298,6 @@ create_file_insecure(UserCtx, ParentFileCtx, Name, Mode, Flag) ->
                 {badmatch, {error, not_found}} -> erlang:Error(?ECANCELED);
                 _ -> erlang:Error(Reason)
             end
-    end.
-
-
-%%--------------------------------------------------------------------
-%% @private
-%% @doc
-%% Confirms that file was created on storage.
-%% @end
-%%--------------------------------------------------------------------
--spec storage_file_created_insecure(user_ctx:ctx(), FileCtx :: file_ctx:ctx()) ->
-    fslogic_worker:fuse_response().
-storage_file_created_insecure(_UserCtx, FileCtx) ->
-    {#document{
-        key = FileLocationId,
-        value = #file_location{storage_file_created = StorageFileCreated},
-        deleted = Deleted
-    }, FileCtx2} = file_ctx:get_or_create_local_file_location_doc(FileCtx, false),
-
-    case {Deleted, StorageFileCreated} of
-        {true, _}  ->
-            #fuse_response{
-                status = #status{code = ?EAGAIN,
-                    description = <<"Location_update_error">>}
-            };
-        {false, false} ->
-            FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
-            UpdateAns = fslogic_location_cache:update_location(FileUuid, FileLocationId, fun
-                (#file_location{storage_file_created = true}) ->
-                    {error, already_created};
-                (FileLocation = #file_location{storage_file_created = false}) ->
-                    {ok, FileLocation#file_location{storage_file_created = true}}
-            end, false),
-
-            case UpdateAns of
-                {ok, #document{}} ->
-                    #fuse_response{
-                        status = #status{code = ?OK}
-                    };
-                {error, already_created} ->
-                    #fuse_response{
-                        status = #status{code = ?EAGAIN,
-                            description = <<"Location_update_error">>}
-                    };
-                _ ->
-                    FileCtx2
-            end;
-        {false, true} ->
-            #fuse_response{
-                status = #status{code = ?OK}
-            }
     end.
 
 
