@@ -87,7 +87,8 @@ run(BulkDownloadId, FileAttrsList, SessionId, FollowSymlinks, CowboyReq) ->
         {ok, MainPid} ->
             data_streaming_loop(BulkDownloadId, MainPid, monitor(process, MainPid), CowboyReq);
         {error, _} = Error ->
-            ?warning("Bulk download ~ts failed to start: ~tp", [BulkDownloadId, Error]),
+            ?warning(?autoformat_with_msg("Bulk download failed to start",
+                [BulkDownloadId, Error])),
             http_download_utils:abort_stream(CowboyReq, Error)
     end.
     
@@ -118,7 +119,8 @@ continue(BulkDownloadId, Offset, CowboyReq) ->
             bulk_download_main_process:resume(MainPid, Offset),
             data_streaming_loop(BulkDownloadId, MainPid, MonitorRef, CowboyReq);
         {error, _} = Error ->
-            ?warning("Bulk download ~ts can't be resumed: ~tp", [BulkDownloadId, Error]),
+            ?warning(?autoformat_with_msg("Bulk download can't be resumed",
+                [BulkDownloadId, Error])),
             http_download_utils:abort_stream(CowboyReq, Error)
     end.
 
@@ -147,8 +149,8 @@ data_streaming_loop(BulkDownloadId, MainPid, MonitorRef, CowboyReq) ->
             % the main process has logged why, if it failed
             http_download_utils:abort_stream(CowboyReq, Reason);
         {'DOWN', MonitorRef, process, MainPid, Reason} ->
-            ?error("Process ~tp of bulk download ~ts ended unexpectedly: ~tp",
-                [MainPid, BulkDownloadId, Reason]),
+            ?error(?autoformat_with_msg("Bulk download's main process ended unexpectedly",
+                [BulkDownloadId, MainPid, Reason])),
             http_download_utils:abort_stream(CowboyReq, Reason)
     end.
 

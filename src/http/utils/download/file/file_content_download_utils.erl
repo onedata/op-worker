@@ -188,10 +188,10 @@ download_single_regular_file(SessionId, #file_attr{
                         {{error, DownloadError, _}, undefined} ->
                             http_req:send_error(DownloadError, Req0);
                         {{error, DownloadError, DownloadingUserId}, true} ->
-                            ?warning(
-                                "Download of file ~ts for user ~ts aborted after its response "
-                                "started: ~tp", [FileGuid, DownloadingUserId, DownloadError]
-                            ),
+                            ?warning(?autoformat_with_msg(
+                                "File download aborted after its response started",
+                                [FileGuid, DownloadingUserId, DownloadError]
+                            )),
                             http_download_utils:abort_stream(Req0, DownloadError)
                     end;
                 {error, Errno} ->

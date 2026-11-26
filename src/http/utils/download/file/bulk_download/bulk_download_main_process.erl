@@ -241,8 +241,9 @@ stream_file(State, SessionId, FileAttrs, FileRelativePath) ->
                 file_content_streamer:stream_bytes_range(StreamingCtx3, Range, UpdatedState1)
             catch throw:{error, _} = Error ->
                 % the file's tar header, with its size, is already sent: the file can't be skipped
-                ?warning("Bulk download ~ts aborted, reading file ~ts failed: ~tp",
-                    [State#state.id, Guid, Error]),
+                BulkDownloadId = State#state.id,
+                ?warning(?autoformat_with_msg("Bulk download aborted: reading a file failed",
+                    [BulkDownloadId, Guid, Error])),
                 finalize(UpdatedState1, {read_failed, Error})
             end,
             lfm:monitored_release(FileHandle),
@@ -388,8 +389,9 @@ handle_resume(State, NewConn, ResumeOffset) ->
         true ->
             ok;
         false ->
-            ?warning("Bulk download ~ts can't resume from offset ~B: the data there "
-                "is no longer buffered", [State#state.id, ResumeOffset]),
+            BulkDownloadId = State#state.id,
+            ?warning(?autoformat_with_msg("Bulk download can't resume: the data at the offset "
+                "is no longer buffered", [BulkDownloadId, ResumeOffset])),
             NewConn ! ?MSG_ERROR
     end,
     UpdatedState.
