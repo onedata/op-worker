@@ -17,7 +17,7 @@
   0},
  {<<"cluster_manager">>,
   {raw,"ssh://git@git.onedata.org:7999/vfs/cluster-manager.git",
-       {mod_ref,git,{ref,"f397a5de0033401875401d35e157aa5097e09684"},[]}},
+       {mod_ref,git,{ref,"8f2c9ac6f14fee6b775c0012b9275cf72408be49"},[]}},
   0},
  {<<"cluster_worker">>,
   {git,"ssh://git@git.onedata.org:7999/vfs/cluster-worker.git",
