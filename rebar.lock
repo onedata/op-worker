@@ -76,7 +76,7 @@
   1},
  {<<"helpers">>,
   {git,"ssh://git@git.onedata.org:7999/vfs/helpers.git",
-       {ref,"59c757a85c1bc5c6e441ae9f875f16a0235ee6b9"}},
+       {ref,"fb70c025db2facd96ee7520c9dd87d5fe9878f68"}},
   0},
  {<<"hut">>,{pkg,<<"hut">>,<<"1.3.0">>},2},
  {<<"idna">>,{pkg,<<"idna">>,<<"6.1.1">>},2},
