@@ -1273,7 +1273,7 @@ get_symlink_distribution_test(Config) ->
                     prepare_args_fun = build_get_distribution_prepare_rest_args_fun(FileObjectId),
                     validate_result_fun = fun(_TestCtx, {ok, RespCode, _RespHeaders, RespBody}) ->
                         ?assertEqual(
-                            {?HTTP_409_CONFLICT, ?REST_ERROR(?ERR_NOT_SUPPORTED_FOR_SYMLINKS)},
+                            {?HTTP_501_NOT_IMPLEMENTED, ?REST_ERROR(?ERR_NOT_SUPPORTED_FOR_SYMLINKS)},
                             {RespCode, RespBody}
                         )
                     end
