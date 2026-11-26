@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2024 ACK CYFRONET AGH
+%%% @copyright (C) 2024-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -14,6 +14,7 @@
 
 -include("modules/logical_file_manager/lfm.hrl").
 -include("file/file_tree_test.hrl").
+-include("test_rpc.hrl").
 -include_lib("ctool/include/test/test_utils.hrl").
 -include_lib("onenv_ct/include/oct_background.hrl").
 
@@ -40,7 +41,10 @@
 
     allowed_ancestors_operations_test/1,
     data_access_caveats_cache_test/1,
-    mv_test/1
+    mv_test/1,
+    tmp_dir_with_path_caveat_test/1,
+    tmp_dir_with_objectid_caveat_test/1,
+    tmp_dir_with_readonly_caveat_test/1
 ]).
 
 groups() -> [
@@ -60,7 +64,10 @@ groups() -> [
     {misc_tests, [parallel], [
         allowed_ancestors_operations_test,
         data_access_caveats_cache_test,
-        mv_test
+        mv_test,
+        tmp_dir_with_path_caveat_test,
+        tmp_dir_with_objectid_caveat_test,
+        tmp_dir_with_readonly_caveat_test
     ]}
 ].
 
@@ -729,6 +736,133 @@ mv_test(_Config) ->
     ?assertMatch({ok, _}, lfm_proxy:stat(ParisNode, SessionIdParis, NewFileRef), ?ATTEMPTS),
     ?assertMatch({ok, _}, lfm_proxy:stat(CheckNode, SessionIdWithBothPathsConstraint, NewFileRef), ?ATTEMPTS),
     ?assertMatch({ok, _}, lfm_proxy:stat(CheckNode, SessionIdWithNewPathOnlyConstraint, NewFileRef), ?ATTEMPTS).
+
+
+tmp_dir_with_path_caveat_test(_Config) ->
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {_, AllowedDirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    AllowedPath = filepath_utils:join([<<"/">>, SpaceId, AllowedDirName]),
+    assert_work_in_tmp_dir_allowed([?CV_PATH([AllowedPath])]).
+
+
+tmp_dir_with_objectid_caveat_test(_Config) ->
+    {AllowedDirGuid, _} = mkdir_in_space_root(?FUNCTION_NAME),
+    {ok, AllowedDirObjectId} = file_id:guid_to_objectid(AllowedDirGuid),
+    assert_work_in_tmp_dir_allowed([?CV_OBJECTID([AllowedDirObjectId])]).
+
+
+tmp_dir_with_readonly_caveat_test(_Config) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {_, AllowedDirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    AllowedPath = filepath_utils:join([<<"/">>, SpaceId, AllowedDirName]),
+    SessionId = create_session_with_caveats(Node, [?CV_PATH([AllowedPath]), #cv_data_readonly{}]),
+    TmpDirGuid = tmp_dir:guid(SpaceId),
+
+    ?assertMatch({ok, _}, lfm_proxy:get_children(Node, SessionId, ?FILE_REF(TmpDirGuid), 0, 100)),
+    ?assertEqual(
+        {error, ?EACCES}, lfm_proxy:create(Node, SessionId, TmpDirGuid, ?RAND_STR(), 8#666)
+    ).
+
+
+%% @private
+-spec assert_work_in_tmp_dir_allowed([caveats:caveat()]) -> ok | no_return().
+assert_work_in_tmp_dir_allowed(Caveats) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    SessionId = create_session_with_caveats(Node, Caveats),
+
+    % The caveats hold outside the tmp dir.
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:create(Node, SessionId, space_dir:guid(SpaceId), ?RAND_STR(), 8#666)
+    ),
+
+    TmpDirGuid = tmp_dir:guid(SpaceId),
+    DirName = ?RAND_STR(),
+    {ok, DirGuid} = ?assertMatch(
+        {ok, _}, lfm_proxy:mkdir(Node, SessionId, TmpDirGuid, DirName, 8#777)
+    ),
+    {ok, FileGuid} = ?assertMatch(
+        {ok, _}, lfm_proxy:create(Node, SessionId, DirGuid, ?RAND_STR(), 8#666)
+    ),
+    Content = ?RAND_STR(),
+    {ok, WriteHandle} = ?assertMatch(
+        {ok, _}, lfm_proxy:open(Node, SessionId, ?FILE_REF(FileGuid), write)
+    ),
+    {ok, _} = lfm_proxy:write(Node, WriteHandle, 0, Content),
+    ok = lfm_proxy:close(Node, WriteHandle),
+    {ok, ReadHandle} = ?assertMatch(
+        {ok, _}, lfm_proxy:open(Node, SessionId, ?FILE_REF(FileGuid), read)
+    ),
+    ?assertEqual({ok, Content}, lfm_proxy:read(Node, ReadHandle, 0, byte_size(Content))),
+    ok = lfm_proxy:close(Node, ReadHandle),
+    {ok, TmpDirChildren} = ?assertMatch(
+        {ok, _}, lfm_proxy:get_children(Node, SessionId, ?FILE_REF(TmpDirGuid), 0, 1000)
+    ),
+    ?assert(lists:member({DirGuid, DirName}, TmpDirChildren)),
+    ?assertEqual(ok, lfm_proxy:unlink(Node, SessionId, ?FILE_REF(FileGuid))),
+    ?assertEqual(ok, lfm_proxy:unlink(Node, SessionId, ?FILE_REF(DirGuid))),
+
+    OpenedDeletedFilesDirRef = ?FILE_REF(opened_deleted_files_dir:guid(SpaceId)),
+    ?assertMatch(
+        {ok, _}, lfm_proxy:get_children(Node, UserSessionId, OpenedDeletedFilesDirRef, 0, 100)
+    ),
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:get_children(Node, SessionId, OpenedDeletedFilesDirRef, 0, 100)
+    ),
+    {HiddenLinkGuid, Handle} = delete_opened_file_in_space_root(Node, UserSessionId, SpaceId),
+    ?assertEqual({error, ?EACCES}, lfm_proxy:stat(Node, SessionId, ?FILE_REF(HiddenLinkGuid))),
+    ok = lfm_proxy:close(Node, Handle),
+
+    OtherSpaceTmpDirRef = ?FILE_REF(tmp_dir:guid(oct_background:get_space_id(space_krk_p))),
+    ?assertMatch(
+        {ok, _}, lfm_proxy:get_children(Node, UserSessionId, OtherSpaceTmpDirRef, 0, 100)
+    ),
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:get_children(Node, SessionId, OtherSpaceTmpDirRef, 0, 100)
+    ).
+
+
+%% @private
+-spec mkdir_in_space_root(atom()) -> {file_id:file_guid(), file_meta:name()}.
+mkdir_in_space_root(TestCaseName) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceRootDirGuid = space_dir:guid(oct_background:get_space_id(space_krk_par_p)),
+    DirName = atom_to_binary(TestCaseName),
+    {ok, DirGuid} = lfm_proxy:mkdir(Node, UserSessionId, SpaceRootDirGuid, DirName, 8#777),
+    {DirGuid, DirName}.
+
+
+%% @private
+-spec create_session_with_caveats(node(), [caveats:caveat()]) -> session:id().
+create_session_with_caveats(Node, Caveats) ->
+    UserId = oct_background:get_user_id(user1),
+    Token = tokens:confine(provider_test_utils:create_oz_temp_access_token(UserId), Caveats),
+    provider_test_utils:create_session(Node, UserId, Token).
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% Deletes a file that stays open, so that its hidden link appears in the
+%% opened deleted files dir. Returns the link's guid and the handle to close.
+%% @end
+%%--------------------------------------------------------------------
+-spec delete_opened_file_in_space_root(node(), session:id(), od_space:id()) ->
+    {file_id:file_guid(), lfm:handle()}.
+delete_opened_file_in_space_root(Node, SessionId, SpaceId) ->
+    {ok, FileGuid} = lfm_proxy:create(Node, SessionId, space_dir:guid(SpaceId), ?RAND_STR(), 8#666),
+    {ok, Handle} = lfm_proxy:open(Node, SessionId, ?FILE_REF(FileGuid), read),
+    ok = lfm_proxy:unlink(Node, SessionId, ?FILE_REF(FileGuid)),
+    FileUuid = file_id:guid_to_uuid(FileGuid),
+    HiddenLinkUuid = ?rpc(krakow, fslogic_file_id:gen_deleted_opened_file_link_uuid(FileUuid)),
+    ?assertMatch({ok, _}, ?rpc(krakow, file_meta:get(HiddenLinkUuid)), ?ATTEMPTS),
+    {file_id:pack_guid(HiddenLinkUuid, SpaceId), Handle}.
 
 
 %%%===================================================================
