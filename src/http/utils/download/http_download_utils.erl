@@ -112,6 +112,9 @@ abort_stream(#{pid := ConnPid} = Req, Reason) ->
         _ -> exit(ConnPid, kill)
     end,
     exit(self(), {shutdown, {download_aborted, Reason}}),
+    % The signal to self arrives asynchronously. This receive awaits no message:
+    % it keeps the caller's code from running until the signal ends the process.
+    % A request process doesn't trap exits, so the signal always ends it.
     receive after infinity -> ok end.
 
 
