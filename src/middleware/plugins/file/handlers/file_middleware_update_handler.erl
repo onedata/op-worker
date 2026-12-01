@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2019-2021 ACK CYFRONET AGH
+%%% @copyright (C) 2019-2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -70,7 +70,7 @@ data_spec(#op_req{gri = #gri{aspect = acl}}) -> #{
             try
                 {true, acl:from_json(JsonAcl, gui)}
             catch throw:{error, Errno} ->
-                throw(?ERR_POSIX(?err_ctx(), Errno))
+                throw(?to_od_error({error, Errno}))
             end
         end}
     }

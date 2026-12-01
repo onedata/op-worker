@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -163,10 +163,10 @@ sanitize_params(#op_req{
                 ValidMode when ValidMode >= 0 andalso ValidMode =< 8#1777 ->
                     {true, ValidMode};
                 _ ->
-                    % TODO VFS-7536 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
+                    % TODO VFS-14003 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
                     throw(?ERR_BAD_VALUE_NOT_IN_RANGE(?err_ctx(), Key, 0, 8#1777))
             catch _:_ ->
-                % TODO VFS-7536 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
+                % TODO VFS-14003 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
                 throw(?ERR_BAD_VALUE_INTEGER(?err_ctx(), Key))
             end
         end
@@ -416,7 +416,7 @@ resolve_target_file(#op_req{
 
     case Result of
         {ok, ResolvedGuid} -> ResolvedGuid;
-        {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+        {error, Errno} -> throw(?to_od_error({error, Errno}))
     end;
 resolve_target_file(#op_req{gri = #gri{id = TargetFileGuid}}) ->
     TargetFileGuid.
@@ -444,7 +444,7 @@ create(CreateFun, SessionId, ParentGuid, Name, Mode, true) ->
             ?lfm_check(lfm:set_perms(SessionId, ?FILE_REF(ResolvedGuid), Mode)),
             {ResolvedGuid, NewFileCreated};
         {error, Errno} ->
-            throw(?ERR_POSIX(?err_ctx(), Errno))
+            throw(?to_od_error({error, Errno}))
     end.
 
 
@@ -463,7 +463,7 @@ create_link(CreateFun, SessionId, ParentGuid, Name, true) ->
             delete_file(SessionId, ParentGuid, Name),
             create_link(CreateFun, SessionId, ParentGuid, Name, true);
         {error, Errno} ->
-            throw(?ERR_POSIX(?err_ctx(), Errno))
+            throw(?to_od_error({error, Errno}))
     end.
 
 
@@ -477,7 +477,7 @@ delete_file(SessionId, ParentGuid, Name) ->
                 ok -> ok;
                 {error, ?ENOENT} -> ok;
                 ?ERROR_NOT_FOUND -> ok;
-                {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+                {error, Errno} -> throw(?to_od_error({error, Errno}))
             end
     end.
 
@@ -490,5 +490,5 @@ resolve_guid(SessionId, ParentGuid, Name, Fallback) ->
         {ok, ResolvedGuid} -> ResolvedGuid;
         {error, ?ENOENT} -> Fallback();
         ?ERROR_NOT_FOUND -> Fallback();
-        {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+        {error, Errno} -> throw(?to_od_error({error, Errno}))
     end.

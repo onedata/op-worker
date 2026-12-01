@@ -1,7 +1,7 @@
 %%%-------------------------------------------------------------------
 %%% @author Malgorzata Plazek
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2015-2019 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2019 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -75,7 +75,7 @@ get_user_metadata(SessionId, FileRef) ->
                 {error, ?ENOATTR} ->
                     Acc;
                 {error, Errno} ->
-                    throw(?ERR_POSIX(?err_ctx(), Errno))
+                    throw(?to_od_error({error, Errno}))
             end
     end, #{}, Names)).
 
@@ -352,5 +352,5 @@ fill_cdmi_metadata(?ACL_XATTR_NAME, Metadata, SessionId, FileRef, _Attrs) ->
         {error, ?ENOATTR} ->
             Metadata;
         {error, Errno} ->
-            throw(?ERR_POSIX(?err_ctx(), Errno))
+            throw(?to_od_error({error, Errno}))
     end.

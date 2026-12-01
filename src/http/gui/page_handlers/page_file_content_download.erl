@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Lukasz Opiola
-%%% @copyright (C) 2018-2021 ACK CYFRONET AGH
+%%% @copyright (C) 2018-2021 Onedata (onedata.org)
 %%% This software is released under the MIT license 
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -160,7 +160,7 @@ handle_http_download(FileDownloadCode, SessionId, FileGuids, FollowSymlinks, Ini
     end, [], FileGuids),
     case {FileAttrsList, FollowSymlinks} of
         {{error, Errno}, _} ->
-            http_req:send_error(?ERR_POSIX(?err_ctx(), Errno), Req);
+            http_req:send_error(?to_od_error({error, Errno}), Req);
         {[#file_attr{type = ?DIRECTORY_TYPE, guid = Guid, name = FileName}], _} ->
             TargetName = case archivisation_tree:uuid_to_archive_id(file_id:guid_to_uuid(Guid)) of
                 undefined ->
@@ -188,7 +188,7 @@ handle_http_download(FileDownloadCode, SessionId, FileGuids, FollowSymlinks, Ini
                         SessionId, ResolvedAttr, SymlinkName, OnStarted, OnFinished, Req
                     );
                 {error, Errno} ->
-                    http_req:send_error(?ERR_POSIX(?err_ctx(), Errno), Req)
+                    http_req:send_error(?to_od_error({error, Errno}), Req)
             end;
         {[#file_attr{type = ?SYMLINK_TYPE} = Attr], false} ->
             {OnStarted, OnFinished} = build_streaming_callbacks(FileDownloadCode),
