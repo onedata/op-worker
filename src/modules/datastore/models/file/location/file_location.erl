@@ -418,14 +418,17 @@ get_record_struct(7) ->
     {record, [
         {uuid, string},
         {provider_id, string},
+        % moved field space_id
+        {space_id, string},
         {storage_id, string},
-        {file_id, string},
-        {rename_src_file_id, string},
+        % renamed field file_id
+        {storage_file_id, string},
         {blocks, [term]},
         {version_vector, #{term => integer}},
         {size, integer},
-        {space_id, string},
         {recent_changes, {[term], [term]}},
+        % renamed and moved field rename_src_file_id
+        {rename_src_storage_file_id, string},
         {last_rename, {{string, string}, integer}},
         {storage_file_created, boolean},
         {last_replication_timestamp, integer},
@@ -471,19 +474,19 @@ upgrade_record(5, {?MODULE, Uuid, ProviderId, StorageId, FileId, RenameSrcFileId
         Uuid, ProviderId, StorageId, FileId, RenameSrcFileId, Blocks, VersionVector, Size,
         SpaceId, RecentChanges, LastRename, StorageFileCreated, LastReplicationTimestamp, undefined
     }};
-upgrade_record(6, {?MODULE, Uuid, ProviderId, StorageId, FileId, RenameSrcFileId, Blocks, VersionVector, Size,
-    SpaceId, RecentChanges, LastRename, StorageFileCreated, LastReplicationTimestamp, SyncedGid}) ->
+upgrade_record(6, {?MODULE, Uuid, ProviderId, StorageId, StorageFileId, RenameSrcStorageFileId, Blocks, VersionVector,
+    Size, SpaceId, RecentChanges, LastRename, StorageFileCreated, LastReplicationTimestamp, SyncedGid}) ->
     {7, #file_location{
         uuid = Uuid,
         provider_id = ProviderId,
+        space_id = SpaceId,
         storage_id = StorageId,
-        file_id = FileId,
-        rename_src_file_id = RenameSrcFileId,
+        storage_file_id = StorageFileId,
         blocks = Blocks,
         version_vector = VersionVector,
         size = Size,
-        space_id = SpaceId,
         recent_changes = RecentChanges,
+        rename_src_storage_file_id = RenameSrcStorageFileId,
         last_rename = LastRename,
         storage_file_created = StorageFileCreated,
         last_replication_timestamp = LastReplicationTimestamp,

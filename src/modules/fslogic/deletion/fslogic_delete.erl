@@ -95,7 +95,7 @@ delete_file_locally(UserCtx, FileCtx, Creator, Silent, bypass_dir_stats) ->
 -spec check_references_and_remove(user_ctx:ctx(), file_ctx:ctx(), boolean()) -> ok.
 check_references_and_remove(UserCtx, FileCtx, Silent) ->
     % TODO VFS-7436 - handle deletion links for hardlinks to integrate with sync
-    case dir_size_stats:on_local_file_delete(FileCtx) of
+    case dir_size_stats:on_file_deleted_locally(FileCtx) of
         no_references_left ->
             remove_or_handle_opened_file(UserCtx, FileCtx, ?ALL_DOCS);
         has_at_least_one_reference ->
@@ -633,13 +633,13 @@ rename_storage_file(FileCtx, SourceFileId, TargetFileId) ->
 
 -spec init_file_location_rename(file_meta:uuid(), helpers:file_id()) ->
     {ok, file_location:doc()} | {error, term()}.
-init_file_location_rename(FileUuid, TargetFileId) ->
+init_file_location_rename(FileUuid, TargetStorageFileId) ->
     LocId = file_location:local_id(FileUuid),
     fslogic_location_cache:update_location(FileUuid, LocId,
-        fun(FL = #file_location{file_id = FileId}) ->
+        fun(FL = #file_location{storage_file_id = StorageFileId}) ->
             {ok, FL#file_location{
-                file_id = TargetFileId,
-                rename_src_file_id = FileId
+                storage_file_id = TargetStorageFileId,
+                rename_src_storage_file_id = StorageFileId
             }}
         end, false).
 
@@ -648,7 +648,7 @@ init_file_location_rename(FileUuid, TargetFileId) ->
 finalize_file_location_rename(FileUuid) ->
     LocId = file_location:local_id(FileUuid),
     fslogic_location_cache:update_location(FileUuid, LocId, fun(FileLocation) ->
-        {ok, FileLocation#file_location{rename_src_file_id = undefined}}
+        {ok, FileLocation#file_location{rename_src_storage_file_id = undefined}}
     end, false).
 
 

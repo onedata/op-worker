@@ -513,7 +513,7 @@ get_storage_file_id(FileCtx0 = #file_ctx{storage_file_id = undefined}, Generate)
                 false ->
                     case get_local_file_location_doc_const(FileCtx1, false) of
                         #document{
-                            value = #file_location{file_id = StorageFileId, storage_file_created = SFC}
+                            value = #file_location{storage_file_id = StorageFileId, storage_file_created = SFC}
                         }
                             when StorageFileId =/= undefined
                             andalso (SFC or Generate)

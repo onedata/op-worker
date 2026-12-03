@@ -279,7 +279,7 @@ create_and_open(SessId, ParentGuid0, Name, Mode, OpenFlag) ->
             },
             file_location = #file_location{
                 provider_id = ProviderId,
-                file_id = FileId,
+                storage_file_id = StorageFileId,
                 storage_id = StorageId
             },
             handle_id = HandleId
@@ -290,7 +290,7 @@ create_and_open(SessId, ParentGuid0, Name, Mode, OpenFlag) ->
                 SessId,
                 FileGuid,
                 OpenFlag,
-                FileId,
+                StorageFileId,
                 StorageId
             ),
             {ok, {FileGuid, Handle}}

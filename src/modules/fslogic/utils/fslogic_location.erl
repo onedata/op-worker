@@ -53,10 +53,10 @@ create_doc(FileCtx, StorageFileCreated, GeneratedKey, QoSCheckSizeLimit, IsSyncE
     end,
     Location = #file_location{
         provider_id = oneprovider:get_id(),
-        file_id = StorageFileId,
-        storage_id = StorageId,
-        uuid = FileUuid,
         space_id = SpaceId,
+        storage_id = StorageId,
+        storage_file_id = StorageFileId,
+        uuid = FileUuid,
         storage_file_created = StorageFileCreated,
         size = Size,
         main_hardlink_uuid = MainHardlink
@@ -108,7 +108,7 @@ mark_file_created(FileUuid, FileLocationId, StorageFileId) ->
     fslogic_location_cache:update_location(fslogic_file_id:ensure_referenced_uuid(FileUuid), FileLocationId,
         fun(FileLocation = #file_location{storage_file_created = false}) ->
             {ok, FileLocation#file_location{storage_file_created = true,
-                file_id = StorageFileId}}
+                storage_file_id = StorageFileId}}
         end, false).
 
 
@@ -117,10 +117,10 @@ mark_file_created(FileUuid, FileLocationId, StorageFileId) ->
 create_imported_file_doc(SpaceId, StorageId, FileUuid, StorageFileId, Size, OwnerId, SyncedGid) ->
     Location = #file_location{
         provider_id = oneprovider:get_id(),
-        file_id = StorageFileId,
-        storage_id = StorageId,
-        uuid = FileUuid,
         space_id = SpaceId,
+        storage_id = StorageId,
+        storage_file_id = StorageFileId,
+        uuid = FileUuid,
         size = Size,
         storage_file_created = true,
         synced_gid = SyncedGid,

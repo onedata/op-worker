@@ -169,9 +169,9 @@ auth_request(TransferData, ProviderId) ->
         Loc = file_ctx:get_local_file_location_doc_const(FileCtx, false),
         #document{value =
                       #file_location{storage_id = StorageId,
-                                     file_id = FileId}} = Loc,
+                                     storage_file_id = StorageFileId}} = Loc,
 
-        {StorageId, FileId, FileGuid}
+        {StorageId, StorageFileId, FileGuid}
     catch
         _:Err:Stacktrace ->
             ?error_stacktrace("Auth providerid=~tp failed due to ~tp", [ProviderId, Err], Stacktrace),

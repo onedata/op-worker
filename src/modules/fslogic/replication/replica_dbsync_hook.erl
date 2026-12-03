@@ -51,7 +51,7 @@ on_file_location_change(_FileCtx, undefined, _QoSCheckSizeLimit) ->
 on_file_location_change(FileCtx, ChangedLocationDoc = #document{
     value = #file_location{
         provider_id = ProviderId,
-        file_id = FileId,
+        storage_file_id = StorageFileId,
         space_id = SpaceId
     }},
     QoSCheckSizeLimit
@@ -61,7 +61,7 @@ on_file_location_change(FileCtx, ChangedLocationDoc = #document{
             false ->
                 % set file_id as the same as for remote file, because
                 % computing it requires parent links which may be not here yet.
-                FileCtx2 = file_ctx:set_file_id(file_ctx:reset(FileCtx), FileId),
+                FileCtx2 = file_ctx:set_file_id(file_ctx:reset(FileCtx), StorageFileId),
                 FileCtx3 = file_ctx:set_is_dir(FileCtx2, false),
                 case fslogic_cache:get_doc_including_deleted(file_location:local_id(file_ctx:get_logical_uuid_const(FileCtx3))) of
                     {error, not_found} ->

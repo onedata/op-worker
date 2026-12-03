@@ -61,7 +61,7 @@
 %% API - reporting file count changes
 -export([report_file_created/2, report_file_created_without_state_check/2, report_file_deleted/2]).
 %% API - hooks
--export([on_link_register/2, on_local_file_delete/1, report_remote_links_change/2, handle_references_list_changes/3,
+-export([on_link_register/2, on_file_deleted_locally/1, report_remote_links_change/2, handle_references_list_changes/3,
     on_opened_file_delete/2, on_deleted_file_close/2]).
 
 %% dir_stats_collection_behaviour callbacks
@@ -263,8 +263,8 @@ on_link_register(TargetFileCtx, TargetParentGuid) ->
     end.
 
 
--spec on_local_file_delete(file_ctx:ctx()) -> file_meta_hardlinks:references_presence().
-on_local_file_delete(FileCtx) ->
+-spec on_file_deleted_locally(file_ctx:ctx()) -> file_meta_hardlinks:references_presence().
+on_file_deleted_locally(FileCtx) ->
     FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
     SpaceId = file_ctx:get_space_id_const(FileCtx),
     replica_synchronizer:apply(FileCtx, fun() ->

@@ -148,7 +148,7 @@ rename_or_delete(FileCtx,
     Doc = #document{
         value = Loc = #file_location{
             uuid = FileUuid,
-            file_id = SourceFileId
+            storage_file_id = SourceStorageFileId
         }},
     {{RemoteTargetFileId, TargetSpaceId}, _} = LastRename
 ) ->
@@ -166,13 +166,13 @@ rename_or_delete(FileCtx,
                             TargetStorageFileId = storage_file_id:canonical(RemoteTargetFileId, TargetSpaceId, TargetStorageId),
                             % TODO VFS-6155 properly handle remote rename, target parent doc may not be synchronized yet, how do we know its mode?
                             case sd_utils:rename(user_ctx:new(?ROOT_SESS_ID), TargetSpaceId,
-                                TargetStorageId, FileUuid, SourceFileId, undefined, TargetStorageFileId)
+                                TargetStorageId, FileUuid, SourceStorageFileId, undefined, TargetStorageFileId)
                             of
                                 ok -> ok;
                                 {error, ?ENOENT} -> ok
                             end,
                             RenamedDoc = Doc#document{value = Loc#file_location{
-                                file_id = TargetStorageFileId,
+                                storage_file_id = TargetStorageFileId,
                                 space_id = TargetSpaceId,
                                 storage_id = TargetStorageId,
                                 last_rename = LastRename

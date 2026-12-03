@@ -155,7 +155,7 @@ from_protobuf(#'FileLocation'{} = Record) ->
         provider_id = Record#'FileLocation'.provider_id,
         space_id = Record#'FileLocation'.space_id,
         storage_id = Record#'FileLocation'.storage_id,
-        file_id = Record#'FileLocation'.file_id,
+        storage_file_id = Record#'FileLocation'.file_id,
         blocks = lists:map(
             fun(#'FileBlock'{offset = Offset, size = Size}) ->
                 #file_block{offset = Offset, size = Size}
@@ -393,7 +393,7 @@ to_protobuf(#file_location{
     space_id = SpaceId,
     provider_id = ProviderId,
     storage_id = StorageId,
-    file_id = FileId,
+    storage_file_id = StorageFileId,
     blocks = Blocks
 } = Record) ->
     {file_location, #'FileLocation'{
@@ -401,14 +401,14 @@ to_protobuf(#file_location{
         provider_id = ProviderId,
         space_id = SpaceId,
         storage_id = StorageId,
-        file_id = FileId,
+        file_id = StorageFileId,
         version = version_vector:get_provider_version(Record),
         blocks = lists:map(fun(#file_block{offset = Offset, size = Size}) ->
             #'FileBlock'{
                 offset = Offset,
                 size = Size,
-                file_id = Record#file_location.file_id,
-                storage_id = Record#file_location.storage_id
+                file_id = StorageFileId,
+                storage_id = StorageId
             }
         end, Blocks)
     }};
