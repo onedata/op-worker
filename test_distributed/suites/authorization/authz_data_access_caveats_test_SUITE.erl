@@ -791,12 +791,12 @@ rename_from_tmp_dir_onto_file_allowed_by_path_caveat_test(_Config) ->
     {DirGuid, DirName} = mkdir_in_space_root(?FUNCTION_NAME),
     TargetName = ?RAND_STR(),
     Content = ?RAND_STR(),
-    TargetGuid = create_file_with_content(Node, UserSessionId, DirGuid, TargetName, Content),
+    TargetGuid = file_ops_test_utils:create_file(Node, UserSessionId, DirGuid, TargetName, Content),
     TargetPath = filepath_utils:join([<<"/">>, SpaceId, DirName, TargetName]),
     SessionId = create_session_with_caveats(Node, [?CV_PATH([TargetPath])]),
-    ?assertEqual({ok, Content}, read_file_content(Node, SessionId, TargetGuid)),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, SessionId, TargetGuid, byte_size(Content))),
 
-    SourceGuid = create_file_with_content(
+    SourceGuid = file_ops_test_utils:create_file(
         Node, SessionId, tmp_dir:guid(SpaceId), ?RAND_STR(), ?RAND_STR()
     ),
     % The caveat makes the target's parent only an ancestor. No file can be
@@ -827,43 +827,24 @@ assert_rename_from_tmp_dir_allowed(AllowedDirGuid, Caveats) ->
     TargetName = ?RAND_STR(),
 
     Content = ?RAND_STR(),
-    SourceGuid = create_file_with_content(Node, SessionId, StagingDirGuid, ?RAND_STR(), Content),
+    SourceGuid = file_ops_test_utils:create_file(Node, SessionId, StagingDirGuid, ?RAND_STR(), Content),
     {ok, TargetGuid} = ?assertMatch({ok, _}, lfm_proxy:mv(
         Node, SessionId, ?FILE_REF(SourceGuid), ?FILE_REF(AllowedDirGuid), TargetName
     )),
-    ?assertEqual({ok, Content}, read_file_content(Node, SessionId, TargetGuid)),
-    ?assertEqual({ok, Content}, read_file_content(Node, UserSessionId, TargetGuid)),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, SessionId, TargetGuid, byte_size(Content))),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, UserSessionId, TargetGuid, byte_size(Content))),
 
     NewContent = ?RAND_STR(),
-    NewSourceGuid = create_file_with_content(
+    NewSourceGuid = file_ops_test_utils:create_file(
         Node, SessionId, StagingDirGuid, ?RAND_STR(), NewContent
     ),
     {ok, NewTargetGuid} = ?assertMatch({ok, _}, lfm_proxy:mv(
         Node, SessionId, ?FILE_REF(NewSourceGuid), ?FILE_REF(AllowedDirGuid), TargetName
     )),
-    ?assertEqual({ok, NewContent}, read_file_content(Node, SessionId, NewTargetGuid)),
+    ?assertEqual(
+        NewContent, lfm_test_utils:read_file(Node, SessionId, NewTargetGuid, byte_size(NewContent))
+    ),
     ok.
-
-
-%% @private
--spec create_file_with_content(node(), session:id(), file_id:file_guid(), file_meta:name(),
-    binary()) -> file_id:file_guid().
-create_file_with_content(Node, SessionId, ParentGuid, Name, Content) ->
-    {ok, Guid} = lfm_proxy:create(Node, SessionId, ParentGuid, Name, 8#666),
-    {ok, Handle} = lfm_proxy:open(Node, SessionId, ?FILE_REF(Guid), write),
-    {ok, _} = lfm_proxy:write(Node, Handle, 0, Content),
-    ok = lfm_proxy:close(Node, Handle),
-    Guid.
-
-
-%% @private
--spec read_file_content(node(), session:id(), file_id:file_guid()) ->
-    {ok, binary()} | {error, term()}.
-read_file_content(Node, SessionId, Guid) ->
-    {ok, Handle} = lfm_proxy:open(Node, SessionId, ?FILE_REF(Guid), read),
-    Result = lfm_proxy:read(Node, Handle, 0, 1024),
-    ok = lfm_proxy:close(Node, Handle),
-    Result.
 
 
 %% @private
@@ -885,20 +866,9 @@ assert_work_in_tmp_dir_allowed(Caveats) ->
     {ok, DirGuid} = ?assertMatch(
         {ok, _}, lfm_proxy:mkdir(Node, SessionId, TmpDirGuid, DirName, 8#777)
     ),
-    {ok, FileGuid} = ?assertMatch(
-        {ok, _}, lfm_proxy:create(Node, SessionId, DirGuid, ?RAND_STR(), 8#666)
-    ),
     Content = ?RAND_STR(),
-    {ok, WriteHandle} = ?assertMatch(
-        {ok, _}, lfm_proxy:open(Node, SessionId, ?FILE_REF(FileGuid), write)
-    ),
-    {ok, _} = lfm_proxy:write(Node, WriteHandle, 0, Content),
-    ok = lfm_proxy:close(Node, WriteHandle),
-    {ok, ReadHandle} = ?assertMatch(
-        {ok, _}, lfm_proxy:open(Node, SessionId, ?FILE_REF(FileGuid), read)
-    ),
-    ?assertEqual({ok, Content}, lfm_proxy:read(Node, ReadHandle, 0, byte_size(Content))),
-    ok = lfm_proxy:close(Node, ReadHandle),
+    FileGuid = file_ops_test_utils:create_file(Node, SessionId, DirGuid, ?RAND_STR(), Content),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, SessionId, FileGuid, byte_size(Content))),
     {ok, TmpDirChildren} = ?assertMatch(
         {ok, _}, lfm_proxy:get_children(Node, SessionId, ?FILE_REF(TmpDirGuid), 0, 1000)
     ),
