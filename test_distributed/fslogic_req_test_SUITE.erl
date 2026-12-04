@@ -773,7 +773,7 @@ create_file_test(Config) ->
 
         % creating a file entails creating its counterpart on the storage
         ?assertMatch(#file_location{
-            file_id = <<_/binary>>,
+            storage_file_id = <<_/binary>>,
             storage_id = ExpStorageId,
             provider_id = ExpProviderId,
             storage_file_created = true

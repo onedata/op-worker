@@ -500,7 +500,7 @@ get_file_location_insecure(UserCtx, FileCtx) ->
     {#document{
         value = #file_location{
             blocks = Blocks,
-            file_id = FileId
+            storage_file_id = StorageFileId
     }}, FileCtx4} = file_ctx:get_or_create_local_file_location_doc(FileCtx3),
     FileUuid = file_ctx:get_logical_uuid_const(FileCtx4),
     SpaceId = file_ctx:get_space_id_const(FileCtx4),
@@ -511,7 +511,7 @@ get_file_location_insecure(UserCtx, FileCtx) ->
             uuid = FileUuid,
             provider_id = oneprovider:get_id(),
             storage_id = StorageId,
-            file_id = FileId,
+            storage_file_id = StorageFileId,
             blocks = Blocks,
             space_id = SpaceId
         }
@@ -561,12 +561,12 @@ open_file_with_extended_info_insecure(UserCtx, FileCtx, Flag) ->
     FileCtx :: file_ctx:ctx(), fslogic_worker:open_flag(), handle_id()) ->
     no_return() | #fuse_response{}.
 open_file_with_extended_info_insecure(UserCtx, FileCtx, Flag, HandleId0) ->
-    {HandleId, #file_location{provider_id = ProviderId, file_id = FileId, storage_id = StorageId}, _} =
+    {HandleId, #file_location{provider_id = ProviderId, storage_file_id = StorageFileId, storage_id = StorageId}, _} =
         open_file_internal(UserCtx, FileCtx, Flag, HandleId0, false),
     #fuse_response{
         status = #status{code = ?OK},
         fuse_response = #file_opened_extended{handle_id = HandleId,
-            provider_id = ProviderId, file_id = FileId, storage_id = StorageId}
+            provider_id = ProviderId, file_id = StorageFileId, storage_id = StorageId}
     }.
 
 
