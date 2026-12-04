@@ -493,11 +493,7 @@ allowed_ancestors_operations_test(_Config) ->
     {ok, DeepestDirGuid} = lfm_proxy:mkdir(Node, UserSessionId, LastDirGuid, DeepestDirName, 8#777),
     {ok, DeepestDirObjectId} = file_id:guid_to_objectid(DeepestDirGuid),
 
-    Token = tokens:confine(
-        provider_test_utils:create_oz_temp_access_token(UserId),
-        ?CV_OBJECTID([DeepestDirObjectId])
-    ),
-    SessionIdWithCaveats = provider_test_utils:create_session(Node, UserId, Token),
+    SessionIdWithCaveats = create_session_with_caveats(Node, [?CV_OBJECTID([DeepestDirObjectId])]),
 
     lists:foldl(
         fun({{DirGuid, DirName}, Child}, {ParentPath, ParentGuid}) ->
@@ -610,7 +606,7 @@ data_access_caveats_cache_test(_Config) ->
     {ok, DirObjectId} = file_id:guid_to_objectid(DirGuid),
     {ok, FileObjectId} = file_id:guid_to_objectid(FileGuid),
 
-    CheckCacheFun = fun(Rule) -> rpc:call(Node, permissions_cache, check_permission, Rule) end,
+    CheckCacheFun = fun(Rule) -> ?rpc(Node, permissions_cache:check_permission(Rule)) end,
 
     Token = tokens:confine(provider_test_utils:create_oz_temp_access_token(UserId), [
         ?CV_OBJECTID([DirObjectId]),
@@ -623,7 +619,7 @@ data_access_caveats_cache_test(_Config) ->
 
     % before any call cache should be empty
     lists:foreach(fun(Guid) ->
-        ?assertEqual({error, not_found}, CheckCacheFun([{guid_constraint, Token, Guid}]))
+        ?assertEqual({error, not_found}, CheckCacheFun({guid_constraint, Token, Guid}))
     end, [UserRootDirGuid, SpaceRootDirGuid, RootDirGuid, DirGuid, FileGuid]),
 
     % call on file should fill cache up to root dir with remaining guid constraints
@@ -632,16 +628,16 @@ data_access_caveats_cache_test(_Config) ->
     lists:foreach(fun(Guid) ->
         ?assertEqual(
             {ok, {false, [[FileGuid], [DirGuid]]}},
-            CheckCacheFun([{guid_constraint, Token, Guid}])
+            CheckCacheFun({guid_constraint, Token, Guid})
         )
     end, [UserRootDirGuid, SpaceRootDirGuid, RootDirGuid]),
     ?assertEqual(
         {ok, {false, [[FileGuid]]}},
-        CheckCacheFun([{guid_constraint, Token, DirGuid}])
+        CheckCacheFun({guid_constraint, Token, DirGuid})
     ),
     ?assertEqual(
         {ok, true},
-        CheckCacheFun([{guid_constraint, Token, FileGuid}])
+        CheckCacheFun({guid_constraint, Token, FileGuid})
     ),
 
 
@@ -650,12 +646,12 @@ data_access_caveats_cache_test(_Config) ->
     % data_constraint cache is not filed recursively as guid_constraint one is
     % so only for file should it be filled
     lists:foreach(fun(Guid) ->
-        ?assertEqual({error, not_found}, CheckCacheFun([{data_constraint, Token, Guid}]))
+        ?assertEqual({error, not_found}, CheckCacheFun({data_constraint, Token, Guid}))
     end, [UserRootDirGuid, SpaceRootDirGuid, RootDirGuid, DirGuid]),
 
     ?assertEqual(
         {ok, equal_or_descendant},
-        CheckCacheFun([{data_constraint, Token, FileGuid}])
+        CheckCacheFun({data_constraint, Token, FileGuid})
     ),
 
     % calling on dir any function reserved only for equal_or_descendant should
@@ -668,7 +664,7 @@ data_access_caveats_cache_test(_Config) ->
     ),
     ?assertEqual(
         {ok, {equal_or_descendant, ?EACCES}},
-        CheckCacheFun([{data_constraint, Token, DirGuid}])
+        CheckCacheFun({data_constraint, Token, DirGuid})
     ),
 
     % after calling operation possible to perform on ancestor cached value should
@@ -679,7 +675,7 @@ data_access_caveats_cache_test(_Config) ->
     ),
     ?assertEqual(
         {ok, {ancestor, [<<"file">>]}},
-        CheckCacheFun([{data_constraint, Token, DirGuid}])
+        CheckCacheFun({data_constraint, Token, DirGuid})
     ),
 
     % Calling ancestor operation on unrelated to file in caveats dir all checks
@@ -691,7 +687,7 @@ data_access_caveats_cache_test(_Config) ->
     ),
     ?assertEqual(
         {ok, ?EACCES},
-        CheckCacheFun([{data_constraint, Token, OtherDirGuid}])
+        CheckCacheFun({data_constraint, Token, OtherDirGuid})
     ).
 
 
@@ -720,16 +716,11 @@ mv_test(_Config) ->
     NewPath = filepath_utils:join([<<"/">>, SpaceName, RootDirName, DirName, FileName]),
     CanonicalNewPath = filepath_utils:join([<<"/">>, SpaceId, RootDirName, DirName, FileName]),
 
-    UserId = oct_background:get_user_id(user1),
-    MainToken = provider_test_utils:create_oz_temp_access_token(UserId),
-
-    TokenWithBothPaths = tokens:confine(MainToken, ?CV_PATH([CanonicalCurrentPath, CanonicalNewPath])),
-    SessionIdWithBothPathsConstraint = provider_test_utils:create_session(
-        CheckNode, UserId, TokenWithBothPaths
+    SessionIdWithBothPathsConstraint = create_session_with_caveats(
+        CheckNode, [?CV_PATH([CanonicalCurrentPath, CanonicalNewPath])]
     ),
-    TokenWithNewPathOnly = tokens:confine(MainToken, ?CV_PATH([CanonicalNewPath])),
-    SessionIdWithNewPathOnlyConstraint = provider_test_utils:create_session(
-        CheckNode, UserId, TokenWithNewPathOnly
+    SessionIdWithNewPathOnlyConstraint = create_session_with_caveats(
+        CheckNode, [?CV_PATH([CanonicalNewPath])]
     ),
 
     ?assertMatch({ok, _}, lfm_proxy:stat(ParisNode, SessionIdParis, FileRef)),
