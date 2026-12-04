@@ -25,6 +25,10 @@
 %%% whatever data the token allows. The exemption holds only in the spaces
 %%% that the constraints allow. The opened deleted files dir inside the tmp
 %%% dir is not exempt. It holds links to deleted files from the whole space.
+%%% A file of the subtree is told by its document, not by its path: only the
+%%% tmp dir's subtree is excluded from synchronization. file_meta:create/3
+%%% and rename_req keep it so. A document excluded from synchronization
+%%% elsewhere would be exempt too.
 %%%
 %%%                              !!! NOTE !!!
 %%% Sometimes access may be granted not only to paths or descendants allowed
@@ -324,17 +328,31 @@ is_in_tmp_dir_of_allowed_space(FileCtx0, DataConstraints) ->
         [] ->
             {false, FileCtx0};
         [SpaceId] ->
-            % The uuid-based path doesn't depend on file names.
-            {UuidBasedPath, FileCtx1} = file_ctx:get_uuid_based_path(FileCtx0),
-            TmpDirUuid = tmp_dir:uuid(SpaceId),
-            OpenedDeletedFilesDirUuid = opened_deleted_files_dir:uuid(SpaceId),
-            IsInTmpDir = case filepath_utils:split(UuidBasedPath) of
-                [<<"/">>, SpaceId, TmpDirUuid, OpenedDeletedFilesDirUuid | _] -> false;
-                [<<"/">>, SpaceId, TmpDirUuid | _] -> true;
-                _ -> false
-            end,
-            {IsInTmpDir, FileCtx1}
+            case file_ctx:is_synchronization_enabled(FileCtx0) of
+                {true, FileCtx1} ->
+                    {false, FileCtx1};
+                {false, FileCtx1} ->
+                    is_outside_opened_deleted_files_dir(SpaceId, FileCtx1)
+            end
     end.
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% Tells the opened deleted files dir and the links in it apart from the
+%% rest of the tmp dir's subtree. The links are the dir's direct children.
+%% @end
+%%--------------------------------------------------------------------
+-spec is_outside_opened_deleted_files_dir(od_space:id(), file_ctx:ctx()) ->
+    {boolean(), file_ctx:ctx()}.
+is_outside_opened_deleted_files_dir(SpaceId, FileCtx0) ->
+    {FileDoc, FileCtx1} = file_ctx:get_file_doc_including_deleted(FileCtx0),
+    {ok, ParentUuid} = file_meta:get_parent_uuid(FileDoc),
+    OpenedDeletedFilesDirUuid = opened_deleted_files_dir:uuid(SpaceId),
+    IsOutside = file_ctx:get_logical_uuid_const(FileCtx1) =/= OpenedDeletedFilesDirUuid
+        andalso ParentUuid =/= OpenedDeletedFilesDirUuid,
+    {IsOutside, FileCtx1}.
 
 
 %% @private
