@@ -44,7 +44,10 @@
     mv_test/1,
     tmp_dir_with_path_caveat_test/1,
     tmp_dir_with_objectid_caveat_test/1,
-    tmp_dir_with_readonly_caveat_test/1
+    tmp_dir_with_readonly_caveat_test/1,
+    rename_from_tmp_dir_with_path_caveat_test/1,
+    rename_from_tmp_dir_with_objectid_caveat_test/1,
+    rename_from_tmp_dir_onto_file_allowed_by_path_caveat_test/1
 ]).
 
 groups() -> [
@@ -67,7 +70,10 @@ groups() -> [
         mv_test,
         tmp_dir_with_path_caveat_test,
         tmp_dir_with_objectid_caveat_test,
-        tmp_dir_with_readonly_caveat_test
+        tmp_dir_with_readonly_caveat_test,
+        rename_from_tmp_dir_with_path_caveat_test,
+        rename_from_tmp_dir_with_objectid_caveat_test,
+        rename_from_tmp_dir_onto_file_allowed_by_path_caveat_test
     ]}
 ].
 
@@ -763,6 +769,101 @@ tmp_dir_with_readonly_caveat_test(_Config) ->
     ?assertEqual(
         {error, ?EACCES}, lfm_proxy:create(Node, SessionId, TmpDirGuid, ?RAND_STR(), 8#666)
     ).
+
+
+rename_from_tmp_dir_with_path_caveat_test(_Config) ->
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {AllowedDirGuid, AllowedDirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    AllowedPath = filepath_utils:join([<<"/">>, SpaceId, AllowedDirName]),
+    assert_rename_from_tmp_dir_allowed(AllowedDirGuid, [?CV_PATH([AllowedPath])]).
+
+
+rename_from_tmp_dir_with_objectid_caveat_test(_Config) ->
+    {AllowedDirGuid, _} = mkdir_in_space_root(?FUNCTION_NAME),
+    {ok, AllowedDirObjectId} = file_id:guid_to_objectid(AllowedDirGuid),
+    assert_rename_from_tmp_dir_allowed(AllowedDirGuid, [?CV_OBJECTID([AllowedDirObjectId])]).
+
+
+rename_from_tmp_dir_onto_file_allowed_by_path_caveat_test(_Config) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {DirGuid, DirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    TargetName = ?RAND_STR(),
+    Content = ?RAND_STR(),
+    TargetGuid = create_file_with_content(Node, UserSessionId, DirGuid, TargetName, Content),
+    TargetPath = filepath_utils:join([<<"/">>, SpaceId, DirName, TargetName]),
+    SessionId = create_session_with_caveats(Node, [?CV_PATH([TargetPath])]),
+    ?assertEqual({ok, Content}, read_file_content(Node, SessionId, TargetGuid)),
+
+    SourceGuid = create_file_with_content(
+        Node, SessionId, tmp_dir:guid(SpaceId), ?RAND_STR(), ?RAND_STR()
+    ),
+    % The caveat makes the target's parent only an ancestor. No file can be
+    % renamed into it, not even from the tmp dir.
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:mv(Node, SessionId, ?FILE_REF(SourceGuid), ?FILE_REF(DirGuid), TargetName)
+    ).
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% Renames a file from the tmp dir into AllowedDirGuid, then another onto
+%% it, as OneS3 does on an upload of a new object and of an existing one.
+%% @end
+%%--------------------------------------------------------------------
+-spec assert_rename_from_tmp_dir_allowed(file_id:file_guid(), [caveats:caveat()]) ->
+    ok | no_return().
+assert_rename_from_tmp_dir_allowed(AllowedDirGuid, Caveats) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    SessionId = create_session_with_caveats(Node, Caveats),
+    {ok, StagingDirGuid} = ?assertMatch(
+        {ok, _}, lfm_proxy:mkdir(Node, SessionId, tmp_dir:guid(SpaceId), ?RAND_STR(), 8#777)
+    ),
+    TargetName = ?RAND_STR(),
+
+    Content = ?RAND_STR(),
+    SourceGuid = create_file_with_content(Node, SessionId, StagingDirGuid, ?RAND_STR(), Content),
+    {ok, TargetGuid} = ?assertMatch({ok, _}, lfm_proxy:mv(
+        Node, SessionId, ?FILE_REF(SourceGuid), ?FILE_REF(AllowedDirGuid), TargetName
+    )),
+    ?assertEqual({ok, Content}, read_file_content(Node, SessionId, TargetGuid)),
+    ?assertEqual({ok, Content}, read_file_content(Node, UserSessionId, TargetGuid)),
+
+    NewContent = ?RAND_STR(),
+    NewSourceGuid = create_file_with_content(
+        Node, SessionId, StagingDirGuid, ?RAND_STR(), NewContent
+    ),
+    {ok, NewTargetGuid} = ?assertMatch({ok, _}, lfm_proxy:mv(
+        Node, SessionId, ?FILE_REF(NewSourceGuid), ?FILE_REF(AllowedDirGuid), TargetName
+    )),
+    ?assertEqual({ok, NewContent}, read_file_content(Node, SessionId, NewTargetGuid)),
+    ok.
+
+
+%% @private
+-spec create_file_with_content(node(), session:id(), file_id:file_guid(), file_meta:name(),
+    binary()) -> file_id:file_guid().
+create_file_with_content(Node, SessionId, ParentGuid, Name, Content) ->
+    {ok, Guid} = lfm_proxy:create(Node, SessionId, ParentGuid, Name, 8#666),
+    {ok, Handle} = lfm_proxy:open(Node, SessionId, ?FILE_REF(Guid), write),
+    {ok, _} = lfm_proxy:write(Node, Handle, 0, Content),
+    ok = lfm_proxy:close(Node, Handle),
+    Guid.
+
+
+%% @private
+-spec read_file_content(node(), session:id(), file_id:file_guid()) ->
+    {ok, binary()} | {error, term()}.
+read_file_content(Node, SessionId, Guid) ->
+    {ok, Handle} = lfm_proxy:open(Node, SessionId, ?FILE_REF(Guid), read),
+    Result = lfm_proxy:read(Node, Handle, 0, 1024),
+    ok = lfm_proxy:close(Node, Handle),
+    Result.
 
 
 %% @private
