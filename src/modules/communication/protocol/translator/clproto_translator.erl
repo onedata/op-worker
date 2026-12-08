@@ -57,7 +57,7 @@ from_protobuf(#'SubscriptionCancellation'{} = Msg) -> clproto_subscription_trans
 %% HANDSHAKE
 from_protobuf(#'ClientHandshakeRequest'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 from_protobuf(#'ProviderHandshakeRequest'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
-from_protobuf(#'Macaroon'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
+from_protobuf(#'AccessToken'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 from_protobuf(#'HandshakeResponse'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 
 

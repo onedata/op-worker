@@ -168,7 +168,7 @@ route_and_ignore_answer(ClientMsg = #client_message{
     Req = {dbsync_message, get_session_id(ClientMsg), Msg},
     ok = worker_proxy:cast(dbsync_worker, Req);
 % Message that updates the auth_manager:token_credentials() in given session
-% (originates from #'Macaroon' client message).
+% (originates from #'AccessToken' client message).
 route_and_ignore_answer(#client_message{
     message_body = #client_tokens{
         access_token = AccessToken,

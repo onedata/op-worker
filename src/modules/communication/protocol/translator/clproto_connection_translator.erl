@@ -35,7 +35,7 @@
 
 % HANDSHAKE
 from_protobuf(#'ClientHandshakeRequest'{
-    macaroon = Macaroon,
+    access_token = AccessToken,
     session_id = Nonce,
     version = Version,
     session_mode = SessionMode,
@@ -44,7 +44,7 @@ from_protobuf(#'ClientHandshakeRequest'{
     client_system_properties = ClientSystemProperties
 }) ->
     #client_handshake_request{
-        client_tokens = from_protobuf(Macaroon),
+        client_tokens = from_protobuf(AccessToken),
         nonce = Nonce,
         version = Version,
         session_mode = session_mode_from_protobuf(SessionMode),
@@ -60,8 +60,8 @@ from_protobuf(#'ProviderHandshakeRequest'{
         provider_id = ProviderId,
         token = Token
     };
-from_protobuf(#'Macaroon'{
-    macaroon = AccessToken
+from_protobuf(#'AccessToken'{
+    access_token = AccessToken
 }) ->
     #client_tokens{access_token = AccessToken};
 from_protobuf(#'HandshakeResponse'{status = Status}) ->
@@ -237,11 +237,11 @@ to_protobuf(undefined) -> undefined.
 
 -spec handshake_error_to_protobuf(Type :: binary()) -> Type :: atom().
 handshake_error_to_protobuf(<<"token_expired">>) ->
-    'MACAROON_EXPIRED';
+    'TOKEN_EXPIRED';
 handshake_error_to_protobuf(<<"token_not_found">>) ->
-    'MACAROON_NOT_FOUND';
+    'TOKEN_NOT_FOUND';
 handshake_error_to_protobuf(<<"invalid_token">>) ->
-    'INVALID_MACAROON';
+    'INVALID_TOKEN';
 handshake_error_to_protobuf(<<"invalid_method">>) ->
     'INVALID_METHOD';
 handshake_error_to_protobuf(<<"root_resource_not_found">>) ->

@@ -190,7 +190,7 @@ connect_as_client(Node, Nonce, Token, Version) ->
     HandshakeMessage = #'ClientMessage'{
         message_body = {client_handshake_request, #'ClientHandshakeRequest'{
             session_id = Nonce,
-            macaroon = Token,
+            access_token = Token,
             version = Version,
             session_mode = 'NORMAL'
         }}
@@ -290,7 +290,7 @@ connect_via_token(Node, SocketOpts, Nonce, AccessToken, ClientType) ->
     HandshakeMessage = #'ClientMessage'{message_body = {client_handshake_request,
         #'ClientHandshakeRequest'{
             session_id = Nonce,
-            macaroon = #'Macaroon'{macaroon = AccessToken},
+            access_token = #'AccessToken'{access_token = AccessToken},
             version = Version,
             session_mode = 'NORMAL',
             client_type = ClientType

@@ -245,9 +245,9 @@ translate_handshake_response_to_protobuf_test() ->
         status = 'OK'
     })),
     ?assertEqual({handshake_response, #'HandshakeResponse'{
-        status = 'INVALID_MACAROON'
+        status = 'INVALID_TOKEN'
     }}, clproto_translator:to_protobuf(#handshake_response{
-        status = 'INVALID_MACAROON'
+        status = 'INVALID_TOKEN'
     })).
 
 translate_message_stream_to_protobuf_test() ->
@@ -364,7 +364,7 @@ get_write_event(FileGuid, Size, FileSize, Num, MaxS) ->
 get_token_auth(Val) ->
     {
         #client_tokens{access_token = Val},
-        #'Macaroon'{macaroon = Val}
+        #'AccessToken'{access_token = Val}
     }.
 
 get_client_handshake_request(Token, Nonce) ->
@@ -372,7 +372,7 @@ get_client_handshake_request(Token, Nonce) ->
     {
         #client_handshake_request{client_tokens = Internal, nonce = Nonce,
             session_mode = normal, client_options = [], client_system_properties = []},
-        #'ClientHandshakeRequest'{macaroon = Protobuf, session_id = Nonce, session_mode = 'NORMAL'}
+        #'ClientHandshakeRequest'{access_token = Protobuf, session_id = Nonce, session_mode = 'NORMAL'}
     }.
 
 get_provider_handshake_request(ProviderId, Token) ->

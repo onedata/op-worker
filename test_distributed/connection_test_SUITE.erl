@@ -123,8 +123,8 @@ provider_connection_test(Config) ->
         ?assertMatch(ExpStatus, handshake_as_provider(Worker1, ProviderId, Token))
     end, [
         {?INCORRECT_PROVIDER_ID, ?CORRECT_TOKEN, 'INVALID_PROVIDER'},
-        {?INCORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_MACAROON'},
-        {?CORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_MACAROON'},
+        {?INCORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_TOKEN'},
+        {?CORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_TOKEN'},
         {?CORRECT_PROVIDER_ID, ?CORRECT_TOKEN, 'OK'}
     ]).
 
@@ -140,15 +140,15 @@ client_connection_test(Config) ->
     UserId = <<"user">>,
     SerializedToken = initializer:create_access_token(UserId),
 
-    ValidMacaroon = #'Macaroon'{macaroon = SerializedToken},
-    InvalidMacaroon = #'Macaroon'{macaroon = <<"invalid">>},
+    ValidAccessToken = #'AccessToken'{access_token = SerializedToken},
+    InvalidAccessToken = #'AccessToken'{access_token = <<"invalid">>},
 
     lists:foreach(fun({M, Version, ExpStatus}) ->
         ?assertMatch(ExpStatus, handshake_as_client(Worker1, M, Version))
     end, [
-        {ValidMacaroon, <<"16.07-rc2">>, 'INCOMPATIBLE_VERSION'},
-        {ValidMacaroon, binary_to_list(CompatibleVersion), 'OK'},
-        {InvalidMacaroon, binary_to_list(CompatibleVersion), 'INVALID_MACAROON'}
+        {ValidAccessToken, <<"16.07-rc2">>, 'INCOMPATIBLE_VERSION'},
+        {ValidAccessToken, binary_to_list(CompatibleVersion), 'OK'},
+        {InvalidAccessToken, binary_to_list(CompatibleVersion), 'INVALID_TOKEN'}
     ]).
 
 
@@ -189,7 +189,7 @@ python_client_test_base(Config) ->
     HandshakeMessage = #'ClientMessage'{message_body = {client_handshake_request,
         #'ClientHandshakeRequest'{
             session_id = <<"session_id">>,
-            macaroon = #'Macaroon'{macaroon = SerializedToken},
+            access_token = #'AccessToken'{access_token = SerializedToken},
             version = Version,
             session_mode = 'NORMAL'
         }
