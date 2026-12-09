@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2024 ACK CYFRONET AGH
+%%% @copyright (C) 2024-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -14,6 +14,7 @@
 
 -include("modules/logical_file_manager/lfm.hrl").
 -include("file/file_tree_test.hrl").
+-include("test_rpc.hrl").
 -include_lib("ctool/include/test/test_utils.hrl").
 -include_lib("onenv_ct/include/oct_background.hrl").
 
@@ -40,7 +41,13 @@
 
     allowed_ancestors_operations_test/1,
     data_access_caveats_cache_test/1,
-    mv_test/1
+    mv_test/1,
+    tmp_dir_with_path_caveat_test/1,
+    tmp_dir_with_objectid_caveat_test/1,
+    tmp_dir_with_readonly_caveat_test/1,
+    rename_from_tmp_dir_with_path_caveat_test/1,
+    rename_from_tmp_dir_with_objectid_caveat_test/1,
+    rename_from_tmp_dir_onto_file_allowed_by_path_caveat_test/1
 ]).
 
 groups() -> [
@@ -60,7 +67,13 @@ groups() -> [
     {misc_tests, [parallel], [
         allowed_ancestors_operations_test,
         data_access_caveats_cache_test,
-        mv_test
+        mv_test,
+        tmp_dir_with_path_caveat_test,
+        tmp_dir_with_objectid_caveat_test,
+        tmp_dir_with_readonly_caveat_test,
+        rename_from_tmp_dir_with_path_caveat_test,
+        rename_from_tmp_dir_with_objectid_caveat_test,
+        rename_from_tmp_dir_onto_file_allowed_by_path_caveat_test
     ]}
 ].
 
@@ -480,11 +493,7 @@ allowed_ancestors_operations_test(_Config) ->
     {ok, DeepestDirGuid} = lfm_proxy:mkdir(Node, UserSessionId, LastDirGuid, DeepestDirName, 8#777),
     {ok, DeepestDirObjectId} = file_id:guid_to_objectid(DeepestDirGuid),
 
-    Token = tokens:confine(
-        provider_test_utils:create_oz_temp_access_token(UserId),
-        ?CV_OBJECTID([DeepestDirObjectId])
-    ),
-    SessionIdWithCaveats = provider_test_utils:create_session(Node, UserId, Token),
+    SessionIdWithCaveats = create_session_with_caveats(Node, [?CV_OBJECTID([DeepestDirObjectId])]),
 
     lists:foldl(
         fun({{DirGuid, DirName}, Child}, {ParentPath, ParentGuid}) ->
@@ -597,7 +606,7 @@ data_access_caveats_cache_test(_Config) ->
     {ok, DirObjectId} = file_id:guid_to_objectid(DirGuid),
     {ok, FileObjectId} = file_id:guid_to_objectid(FileGuid),
 
-    CheckCacheFun = fun(Rule) -> rpc:call(Node, permissions_cache, check_permission, Rule) end,
+    CheckCacheFun = fun(Rule) -> ?rpc(Node, permissions_cache:check_permission(Rule)) end,
 
     Token = tokens:confine(provider_test_utils:create_oz_temp_access_token(UserId), [
         ?CV_OBJECTID([DirObjectId]),
@@ -610,7 +619,7 @@ data_access_caveats_cache_test(_Config) ->
 
     % before any call cache should be empty
     lists:foreach(fun(Guid) ->
-        ?assertEqual({error, not_found}, CheckCacheFun([{guid_constraint, Token, Guid}]))
+        ?assertEqual({error, not_found}, CheckCacheFun({guid_constraint, Token, Guid}))
     end, [UserRootDirGuid, SpaceRootDirGuid, RootDirGuid, DirGuid, FileGuid]),
 
     % call on file should fill cache up to root dir with remaining guid constraints
@@ -619,16 +628,16 @@ data_access_caveats_cache_test(_Config) ->
     lists:foreach(fun(Guid) ->
         ?assertEqual(
             {ok, {false, [[FileGuid], [DirGuid]]}},
-            CheckCacheFun([{guid_constraint, Token, Guid}])
+            CheckCacheFun({guid_constraint, Token, Guid})
         )
     end, [UserRootDirGuid, SpaceRootDirGuid, RootDirGuid]),
     ?assertEqual(
         {ok, {false, [[FileGuid]]}},
-        CheckCacheFun([{guid_constraint, Token, DirGuid}])
+        CheckCacheFun({guid_constraint, Token, DirGuid})
     ),
     ?assertEqual(
         {ok, true},
-        CheckCacheFun([{guid_constraint, Token, FileGuid}])
+        CheckCacheFun({guid_constraint, Token, FileGuid})
     ),
 
 
@@ -637,12 +646,12 @@ data_access_caveats_cache_test(_Config) ->
     % data_constraint cache is not filed recursively as guid_constraint one is
     % so only for file should it be filled
     lists:foreach(fun(Guid) ->
-        ?assertEqual({error, not_found}, CheckCacheFun([{data_constraint, Token, Guid}]))
+        ?assertEqual({error, not_found}, CheckCacheFun({data_constraint, Token, Guid}))
     end, [UserRootDirGuid, SpaceRootDirGuid, RootDirGuid, DirGuid]),
 
     ?assertEqual(
         {ok, equal_or_descendant},
-        CheckCacheFun([{data_constraint, Token, FileGuid}])
+        CheckCacheFun({data_constraint, Token, FileGuid})
     ),
 
     % calling on dir any function reserved only for equal_or_descendant should
@@ -655,7 +664,7 @@ data_access_caveats_cache_test(_Config) ->
     ),
     ?assertEqual(
         {ok, {equal_or_descendant, ?EACCES}},
-        CheckCacheFun([{data_constraint, Token, DirGuid}])
+        CheckCacheFun({data_constraint, Token, DirGuid})
     ),
 
     % after calling operation possible to perform on ancestor cached value should
@@ -666,7 +675,7 @@ data_access_caveats_cache_test(_Config) ->
     ),
     ?assertEqual(
         {ok, {ancestor, [<<"file">>]}},
-        CheckCacheFun([{data_constraint, Token, DirGuid}])
+        CheckCacheFun({data_constraint, Token, DirGuid})
     ),
 
     % Calling ancestor operation on unrelated to file in caveats dir all checks
@@ -678,7 +687,7 @@ data_access_caveats_cache_test(_Config) ->
     ),
     ?assertEqual(
         {ok, ?EACCES},
-        CheckCacheFun([{data_constraint, Token, OtherDirGuid}])
+        CheckCacheFun({data_constraint, Token, OtherDirGuid})
     ).
 
 
@@ -707,16 +716,11 @@ mv_test(_Config) ->
     NewPath = filepath_utils:join([<<"/">>, SpaceName, RootDirName, DirName, FileName]),
     CanonicalNewPath = filepath_utils:join([<<"/">>, SpaceId, RootDirName, DirName, FileName]),
 
-    UserId = oct_background:get_user_id(user1),
-    MainToken = provider_test_utils:create_oz_temp_access_token(UserId),
-
-    TokenWithBothPaths = tokens:confine(MainToken, ?CV_PATH([CanonicalCurrentPath, CanonicalNewPath])),
-    SessionIdWithBothPathsConstraint = provider_test_utils:create_session(
-        CheckNode, UserId, TokenWithBothPaths
+    SessionIdWithBothPathsConstraint = create_session_with_caveats(
+        CheckNode, [?CV_PATH([CanonicalCurrentPath, CanonicalNewPath])]
     ),
-    TokenWithNewPathOnly = tokens:confine(MainToken, ?CV_PATH([CanonicalNewPath])),
-    SessionIdWithNewPathOnlyConstraint = provider_test_utils:create_session(
-        CheckNode, UserId, TokenWithNewPathOnly
+    SessionIdWithNewPathOnlyConstraint = create_session_with_caveats(
+        CheckNode, [?CV_PATH([CanonicalNewPath])]
     ),
 
     ?assertMatch({ok, _}, lfm_proxy:stat(ParisNode, SessionIdParis, FileRef)),
@@ -729,6 +733,198 @@ mv_test(_Config) ->
     ?assertMatch({ok, _}, lfm_proxy:stat(ParisNode, SessionIdParis, NewFileRef), ?ATTEMPTS),
     ?assertMatch({ok, _}, lfm_proxy:stat(CheckNode, SessionIdWithBothPathsConstraint, NewFileRef), ?ATTEMPTS),
     ?assertMatch({ok, _}, lfm_proxy:stat(CheckNode, SessionIdWithNewPathOnlyConstraint, NewFileRef), ?ATTEMPTS).
+
+
+tmp_dir_with_path_caveat_test(_Config) ->
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {_, AllowedDirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    AllowedPath = filepath_utils:join([<<"/">>, SpaceId, AllowedDirName]),
+    assert_work_in_tmp_dir_allowed([?CV_PATH([AllowedPath])]).
+
+
+tmp_dir_with_objectid_caveat_test(_Config) ->
+    {AllowedDirGuid, _} = mkdir_in_space_root(?FUNCTION_NAME),
+    {ok, AllowedDirObjectId} = file_id:guid_to_objectid(AllowedDirGuid),
+    assert_work_in_tmp_dir_allowed([?CV_OBJECTID([AllowedDirObjectId])]).
+
+
+tmp_dir_with_readonly_caveat_test(_Config) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {_, AllowedDirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    AllowedPath = filepath_utils:join([<<"/">>, SpaceId, AllowedDirName]),
+    SessionId = create_session_with_caveats(Node, [?CV_PATH([AllowedPath]), #cv_data_readonly{}]),
+    TmpDirGuid = tmp_dir:guid(SpaceId),
+
+    ?assertMatch({ok, _}, lfm_proxy:get_children(Node, SessionId, ?FILE_REF(TmpDirGuid), 0, 100)),
+    ?assertEqual(
+        {error, ?EACCES}, lfm_proxy:create(Node, SessionId, TmpDirGuid, ?RAND_STR(), 8#666)
+    ).
+
+
+rename_from_tmp_dir_with_path_caveat_test(_Config) ->
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {AllowedDirGuid, AllowedDirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    AllowedPath = filepath_utils:join([<<"/">>, SpaceId, AllowedDirName]),
+    assert_rename_from_tmp_dir_allowed(AllowedDirGuid, [?CV_PATH([AllowedPath])]).
+
+
+rename_from_tmp_dir_with_objectid_caveat_test(_Config) ->
+    {AllowedDirGuid, _} = mkdir_in_space_root(?FUNCTION_NAME),
+    {ok, AllowedDirObjectId} = file_id:guid_to_objectid(AllowedDirGuid),
+    assert_rename_from_tmp_dir_allowed(AllowedDirGuid, [?CV_OBJECTID([AllowedDirObjectId])]).
+
+
+rename_from_tmp_dir_onto_file_allowed_by_path_caveat_test(_Config) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    {DirGuid, DirName} = mkdir_in_space_root(?FUNCTION_NAME),
+    TargetName = ?RAND_STR(),
+    Content = ?RAND_STR(),
+    TargetGuid = file_ops_test_utils:create_file(Node, UserSessionId, DirGuid, TargetName, Content),
+    TargetPath = filepath_utils:join([<<"/">>, SpaceId, DirName, TargetName]),
+    SessionId = create_session_with_caveats(Node, [?CV_PATH([TargetPath])]),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, SessionId, TargetGuid, byte_size(Content))),
+
+    SourceGuid = file_ops_test_utils:create_file(
+        Node, SessionId, tmp_dir:guid(SpaceId), ?RAND_STR(), ?RAND_STR()
+    ),
+    % The caveat makes the target's parent only an ancestor. No file can be
+    % renamed into it, not even from the tmp dir.
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:mv(Node, SessionId, ?FILE_REF(SourceGuid), ?FILE_REF(DirGuid), TargetName)
+    ).
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% Renames a file from the tmp dir into AllowedDirGuid, then another onto
+%% it, as OneS3 does on an upload of a new object and of an existing one.
+%% @end
+%%--------------------------------------------------------------------
+-spec assert_rename_from_tmp_dir_allowed(file_id:file_guid(), [caveats:caveat()]) ->
+    ok | no_return().
+assert_rename_from_tmp_dir_allowed(AllowedDirGuid, Caveats) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    SessionId = create_session_with_caveats(Node, Caveats),
+    {ok, StagingDirGuid} = ?assertMatch(
+        {ok, _}, lfm_proxy:mkdir(Node, SessionId, tmp_dir:guid(SpaceId), ?RAND_STR(), 8#777)
+    ),
+    TargetName = ?RAND_STR(),
+
+    Content = ?RAND_STR(),
+    SourceGuid = file_ops_test_utils:create_file(Node, SessionId, StagingDirGuid, ?RAND_STR(), Content),
+    {ok, TargetGuid} = ?assertMatch({ok, _}, lfm_proxy:mv(
+        Node, SessionId, ?FILE_REF(SourceGuid), ?FILE_REF(AllowedDirGuid), TargetName
+    )),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, SessionId, TargetGuid, byte_size(Content))),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, UserSessionId, TargetGuid, byte_size(Content))),
+
+    NewContent = ?RAND_STR(),
+    NewSourceGuid = file_ops_test_utils:create_file(
+        Node, SessionId, StagingDirGuid, ?RAND_STR(), NewContent
+    ),
+    {ok, NewTargetGuid} = ?assertMatch({ok, _}, lfm_proxy:mv(
+        Node, SessionId, ?FILE_REF(NewSourceGuid), ?FILE_REF(AllowedDirGuid), TargetName
+    )),
+    ?assertEqual(
+        NewContent, lfm_test_utils:read_file(Node, SessionId, NewTargetGuid, byte_size(NewContent))
+    ),
+    ok.
+
+
+%% @private
+-spec assert_work_in_tmp_dir_allowed([caveats:caveat()]) -> ok | no_return().
+assert_work_in_tmp_dir_allowed(Caveats) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceId = oct_background:get_space_id(space_krk_par_p),
+    SessionId = create_session_with_caveats(Node, Caveats),
+
+    % The caveats hold outside the tmp dir.
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:create(Node, SessionId, space_dir:guid(SpaceId), ?RAND_STR(), 8#666)
+    ),
+
+    TmpDirGuid = tmp_dir:guid(SpaceId),
+    DirName = ?RAND_STR(),
+    {ok, DirGuid} = ?assertMatch(
+        {ok, _}, lfm_proxy:mkdir(Node, SessionId, TmpDirGuid, DirName, 8#777)
+    ),
+    Content = ?RAND_STR(),
+    FileGuid = file_ops_test_utils:create_file(Node, SessionId, DirGuid, ?RAND_STR(), Content),
+    ?assertEqual(Content, lfm_test_utils:read_file(Node, SessionId, FileGuid, byte_size(Content))),
+    {ok, TmpDirChildren} = ?assertMatch(
+        {ok, _}, lfm_proxy:get_children(Node, SessionId, ?FILE_REF(TmpDirGuid), 0, 1000)
+    ),
+    ?assert(lists:member({DirGuid, DirName}, TmpDirChildren)),
+    ?assertEqual(ok, lfm_proxy:unlink(Node, SessionId, ?FILE_REF(FileGuid))),
+    ?assertEqual(ok, lfm_proxy:unlink(Node, SessionId, ?FILE_REF(DirGuid))),
+
+    OpenedDeletedFilesDirRef = ?FILE_REF(opened_deleted_files_dir:guid(SpaceId)),
+    ?assertMatch(
+        {ok, _}, lfm_proxy:get_children(Node, UserSessionId, OpenedDeletedFilesDirRef, 0, 100)
+    ),
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:get_children(Node, SessionId, OpenedDeletedFilesDirRef, 0, 100)
+    ),
+    {HiddenLinkGuid, Handle} = delete_opened_file_in_space_root(Node, UserSessionId, SpaceId),
+    ?assertEqual({error, ?EACCES}, lfm_proxy:stat(Node, SessionId, ?FILE_REF(HiddenLinkGuid))),
+    ok = lfm_proxy:close(Node, Handle),
+
+    OtherSpaceTmpDirRef = ?FILE_REF(tmp_dir:guid(oct_background:get_space_id(space_krk_p))),
+    ?assertMatch(
+        {ok, _}, lfm_proxy:get_children(Node, UserSessionId, OtherSpaceTmpDirRef, 0, 100)
+    ),
+    ?assertEqual(
+        {error, ?EACCES},
+        lfm_proxy:get_children(Node, SessionId, OtherSpaceTmpDirRef, 0, 100)
+    ).
+
+
+%% @private
+-spec mkdir_in_space_root(atom()) -> {file_id:file_guid(), file_meta:name()}.
+mkdir_in_space_root(TestCaseName) ->
+    Node = oct_background:get_random_provider_node(krakow),
+    UserSessionId = oct_background:get_user_session_id(user1, krakow),
+    SpaceRootDirGuid = space_dir:guid(oct_background:get_space_id(space_krk_par_p)),
+    DirName = atom_to_binary(TestCaseName),
+    {ok, DirGuid} = lfm_proxy:mkdir(Node, UserSessionId, SpaceRootDirGuid, DirName, 8#777),
+    {DirGuid, DirName}.
+
+
+%% @private
+-spec create_session_with_caveats(node(), [caveats:caveat()]) -> session:id().
+create_session_with_caveats(Node, Caveats) ->
+    UserId = oct_background:get_user_id(user1),
+    Token = tokens:confine(provider_test_utils:create_oz_temp_access_token(UserId), Caveats),
+    provider_test_utils:create_session(Node, UserId, Token).
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% Deletes a file that stays open, so that its hidden link appears in the
+%% opened deleted files dir. Returns the link's guid and the handle to close.
+%% @end
+%%--------------------------------------------------------------------
+-spec delete_opened_file_in_space_root(node(), session:id(), od_space:id()) ->
+    {file_id:file_guid(), lfm:handle()}.
+delete_opened_file_in_space_root(Node, SessionId, SpaceId) ->
+    {ok, FileGuid} = lfm_proxy:create(Node, SessionId, space_dir:guid(SpaceId), ?RAND_STR(), 8#666),
+    {ok, Handle} = lfm_proxy:open(Node, SessionId, ?FILE_REF(FileGuid), read),
+    ok = lfm_proxy:unlink(Node, SessionId, ?FILE_REF(FileGuid)),
+    FileUuid = file_id:guid_to_uuid(FileGuid),
+    HiddenLinkUuid = ?rpc(krakow, fslogic_file_id:gen_deleted_opened_file_link_uuid(FileUuid)),
+    ?assertMatch({ok, _}, ?rpc(krakow, file_meta:get(HiddenLinkUuid)), ?ATTEMPTS),
+    {file_id:pack_guid(HiddenLinkUuid, SpaceId), Handle}.
 
 
 %%%===================================================================
