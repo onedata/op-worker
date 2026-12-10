@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2019-2021 ACK CYFRONET AGH
+%%% @copyright (C) 2019-2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -348,8 +348,8 @@ create(#op_req{auth = Auth, data = Data, gri = #gri{aspect = register_file}}) ->
                         [Error]
                     )))
             end;
-        throw:PosixErrno ->
-            throw(?ERR_POSIX(?err_ctx(), PosixErrno))
+        throw:Reason ->
+            throw(?to_od_error(Reason))
     end;
 
 create(#op_req{auth = Auth, gri = #gri{id = FileGuid, aspect = cancel_archive_recall}}) ->

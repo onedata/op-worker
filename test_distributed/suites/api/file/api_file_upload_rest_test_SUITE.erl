@@ -220,7 +220,7 @@ build_create_file_validate_call_fun(MemRef, SpaceOwnerId) ->
 
         case (IsContentWriteForbidden orelse IsParentDirWriteForbidden) andalso UserId /= SpaceOwnerId of
             true ->
-                ?assertEqual(?HTTP_400_BAD_REQUEST, RespCode),
+                ?assertEqual(?HTTP_403_FORBIDDEN, RespCode),
                 ?assertEqual(?REST_ERROR(?ERR_POSIX(?EACCES)), RespBody),
                 api_test_memory:set(MemRef, success, false);
             false ->

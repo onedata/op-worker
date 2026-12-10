@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -106,7 +106,7 @@ provide_single_file_download_headers(SessionId, #file_attr{
         {ok, LinkPath} ->
             reply_with_download_headers(FileName, byte_size(LinkPath), Req0);
         {error, Errno} ->
-            http_req:send_error(?ERR_POSIX(?err_ctx(), Errno), Req0)
+            http_req:send_error(?to_od_error({error, Errno}), Req0)
     end.
 
 
@@ -178,7 +178,7 @@ download_single_regular_file(SessionId, #file_attr{
                         lfm:monitored_release(FileHandle)
                     end;
                 {error, Errno} ->
-                    Error = ?ERR_POSIX(?err_ctx(), Errno),
+                    Error = ?to_od_error({error, Errno}),
                     ?catch_exceptions(OnFinishedCallback(Error)),
                     http_req:send_error(Error, Req0)
             end
@@ -211,7 +211,7 @@ download_single_symlink(SessionId, #file_attr{guid = Guid}, FileName, OnStartedC
             file_content_streamer:close_stream(undefined, Req2),
             Req2;
         {error, Errno} ->
-            Error = ?ERR_POSIX(?err_ctx(), Errno),
+            Error = ?to_od_error({error, Errno}),
             ?catch_exceptions(OnFinishedCallback(Error)),
             http_req:send_error(Error, Req0)
     end.

@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -279,7 +279,7 @@ get_attrs_on_provider_not_supporting_space_test(_Config) ->
 
     ValidateRestCallResultFun = fun(_, {ok, RespCode, _RespHeaders, RespBody}) ->
         ExpError = ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id)),
-        ?assertEqual({?HTTP_400_BAD_REQUEST, ExpError}, {RespCode, RespBody})
+        ?assertEqual({?HTTP_404_NOT_FOUND, ExpError}, {RespCode, RespBody})
     end,
     ValidateGsCallResultFun = fun(_, Result) ->
         ?assertEqual(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id), Result)
@@ -340,10 +340,12 @@ test_for_hardlink_between_files_test(_Config) ->
             ValidateResultFun(Guid, MappedResult, {ok, #{}}, ?ERROR_NOT_FOUND, ?ERR_BAD_VALUE_IDENTIFIER(<<"guid">>))
     end,
     
+    % REST takes an id that isn't an object id for a space id, so instead of
+    % a bad identifier it answers that the space isn't supported here
     ValidateRestCallResultFun = fun
         (_, {ok, RespCode, _RespHeaders, _RespBody}) ->
             Guid = api_test_memory:get(MemRef, <<"guid">>),
-            ValidateResultFun(Guid, RespCode, 204, 404, 400)
+            ValidateResultFun(Guid, RespCode, ?HTTP_204_NO_CONTENT, ?HTTP_404_NOT_FOUND, ?HTTP_404_NOT_FOUND)
     end,
     
     ?assert(onenv_api_test_runner:run_tests([
@@ -503,7 +505,7 @@ build_get_attrs_validate_rest_call_fun(FileAttr, ShareId) ->
                     {RespCode, maps:remove(<<"creationTime">>, RespBody)}
                 );
             {error, _} = Error ->
-                ?assertEqual({?HTTP_400_BAD_REQUEST, #{<<"error">> => errors:to_json(Error)}}, {RespCode, RespBody})
+                ?assertEqual({?HTTP_403_FORBIDDEN, #{<<"error">> => errors:to_json(Error)}}, {RespCode, RespBody})
         end
     end.
 
@@ -764,7 +766,7 @@ set_mode_on_provider_not_supporting_space_test(_Config) ->
 
     ValidateRestCallResultFun = fun(_, {ok, RespCode, _RespHeaders, RespBody}) ->
         ExpError = ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id)),
-        ?assertEqual({?HTTP_400_BAD_REQUEST, ExpError}, {RespCode, RespBody})
+        ?assertEqual({?HTTP_404_NOT_FOUND, ExpError}, {RespCode, RespBody})
     end,
     ValidateGsCallResultFun = fun(_, Result) ->
         ?assertEqual(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id), Result)
@@ -1269,8 +1271,11 @@ get_symlink_distribution_test(Config) ->
                     name = <<"Get distribution for ", FileType/binary, " using /data/FileId/distribution rest endpoint">>,
                     type = rest,
                     prepare_args_fun = build_get_distribution_prepare_rest_args_fun(FileObjectId),
-                    validate_result_fun = fun(_TestCtx, {ok, RespCode, _RespHeaders, _RespBody}) ->
-                        ?assertEqual(?HTTP_400_BAD_REQUEST, RespCode)
+                    validate_result_fun = fun(_TestCtx, {ok, RespCode, _RespHeaders, RespBody}) ->
+                        ?assertEqual(
+                            {?HTTP_501_NOT_IMPLEMENTED, ?REST_ERROR(?ERR_NOT_SUPPORTED_FOR_SYMLINKS)},
+                            {RespCode, RespBody}
+                        )
                     end
                 }
             ]
@@ -1714,7 +1719,7 @@ get_historical_dir_size_stats_disabled_test(Config) ->
         ?assertEqual(?ERR_DIR_STATS_DISABLED_FOR_SPACE, Result)
     end,
     ValidateRestErrorCallFun = fun(_TestCtx, {ok, RespCode, _RespHeaders, RespBody}) ->
-        ?assertEqual(?HTTP_400_BAD_REQUEST, RespCode),
+        ?assertEqual(?HTTP_409_CONFLICT, RespCode),
         ?assertEqual(#{<<"error">> => errors:to_json(?ERR_DIR_STATS_DISABLED_FOR_SPACE)}, RespBody)
     end,
 
