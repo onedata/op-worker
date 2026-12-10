@@ -307,7 +307,8 @@ create_file_insecure(UserCtx, ParentFileCtx, Name, Mode, Flag) ->
             FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
             catch times_api:report_file_deleted(FileCtx),
             file_location:delete_and_update_quota(file_location:local_id(FileUuid)),
-            file_meta:delete(FileUuid),
+            {ParentSyncMode, _} = file_ctx:get_sync_mode_as_parent(ParentFileCtx3),
+            file_meta:delete(FileUuid, ParentSyncMode),
             case Reason of
                 {badmatch, {error, not_found}} -> erlang:Error(?ECANCELED);
                 _ -> erlang:Error(Reason)
@@ -395,7 +396,8 @@ make_file_insecure(UserCtx, ParentFileCtx, Name, Mode) ->
             FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
             catch times_api:report_file_deleted(FileCtx),
             file_location:delete_and_update_quota(file_location:local_id(FileUuid)),
-            file_meta:delete(FileUuid),
+            {ParentSyncMode, _} = file_ctx:get_sync_mode_as_parent(ParentFileCtx3),
+            file_meta:delete(FileUuid, ParentSyncMode),
             erlang:Class(Reason)
     end.
 
@@ -457,13 +459,14 @@ make_symlink_insecure(UserCtx, ParentFileCtx, Name, Link) ->
             ParentUuid = file_ctx:get_logical_uuid_const(ParentFileCtx3),
             SpaceId = file_ctx:get_space_id_const(ParentFileCtx3),
             Owner = user_ctx:get_user_id(UserCtx),
-            Doc = file_meta_symlinks:new_doc(Name, ParentUuid, SpaceId, Owner, Link),
+            {ParentSyncMode, ParentFileCtx4} = file_ctx:get_sync_mode_as_parent(ParentFileCtx3),
+            Doc = file_meta_symlinks:new_doc(Name, ParentUuid, SpaceId, Owner, Link, ParentSyncMode),
             {ok, #document{key = SymlinkUuid}} = file_meta:create({uuid, ParentUuid}, Doc),
 
             try
                 FileCtx = file_ctx:new_by_doc(Doc, SpaceId),
                 times_api:report_file_created(FileCtx),
-                times_api:touch(ParentFileCtx3, [?attr_mtime, ?attr_ctime]),
+                times_api:touch(ParentFileCtx4, [?attr_mtime, ?attr_ctime]),
 
                 #fuse_response{fuse_response = FileAttr} = Ans = attr_req:get_file_attr_insecure(UserCtx, FileCtx, #{
                     allow_deleted_files => false,
@@ -475,7 +478,7 @@ make_symlink_insecure(UserCtx, ParentFileCtx, Name, Link) ->
                 Ans#fuse_response{fuse_response = FileAttr}
             catch
                 Error:Reason ->
-                    file_meta:delete(SymlinkUuid),
+                    file_meta:delete(SymlinkUuid, ParentSyncMode),
                     erlang:Error(Reason)
             end;
         {false, _} ->
@@ -497,7 +500,7 @@ get_file_location_insecure(UserCtx, FileCtx) ->
     {#document{
         value = #file_location{
             blocks = Blocks,
-            file_id = FileId
+            storage_file_id = StorageFileId
     }}, FileCtx4} = file_ctx:get_or_create_local_file_location_doc(FileCtx3),
     FileUuid = file_ctx:get_logical_uuid_const(FileCtx4),
     SpaceId = file_ctx:get_space_id_const(FileCtx4),
@@ -508,7 +511,7 @@ get_file_location_insecure(UserCtx, FileCtx) ->
             uuid = FileUuid,
             provider_id = oneprovider:get_id(),
             storage_id = StorageId,
-            file_id = FileId,
+            storage_file_id = StorageFileId,
             blocks = Blocks,
             space_id = SpaceId
         }
@@ -558,12 +561,12 @@ open_file_with_extended_info_insecure(UserCtx, FileCtx, Flag) ->
     FileCtx :: file_ctx:ctx(), fslogic_worker:open_flag(), handle_id()) ->
     no_return() | #fuse_response{}.
 open_file_with_extended_info_insecure(UserCtx, FileCtx, Flag, HandleId0) ->
-    {HandleId, #file_location{provider_id = ProviderId, file_id = FileId, storage_id = StorageId}, _} =
+    {HandleId, #file_location{provider_id = ProviderId, storage_file_id = StorageFileId, storage_id = StorageId}, _} =
         open_file_internal(UserCtx, FileCtx, Flag, HandleId0, false),
     #fuse_response{
         status = #status{code = ?OK},
         fuse_response = #file_opened_extended{handle_id = HandleId,
-            provider_id = ProviderId, file_id = FileId, storage_id = StorageId}
+            provider_id = ProviderId, file_id = StorageFileId, storage_id = StorageId}
     }.
 
 

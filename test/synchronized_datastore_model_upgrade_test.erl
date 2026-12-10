@@ -28,7 +28,7 @@
     archive_recall_details => 1,
     custom_metadata => 3,
     dataset => 2,
-    file_location => 6,
+    file_location => 7,
     file_meta => 13,
     index => 1,
     qos_entry => 2,

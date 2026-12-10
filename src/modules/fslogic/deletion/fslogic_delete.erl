@@ -95,7 +95,7 @@ delete_file_locally(UserCtx, FileCtx, Creator, Silent, bypass_dir_stats) ->
 -spec check_references_and_remove(user_ctx:ctx(), file_ctx:ctx(), boolean()) -> ok.
 check_references_and_remove(UserCtx, FileCtx, Silent) ->
     % TODO VFS-7436 - handle deletion links for hardlinks to integrate with sync
-    case dir_size_stats:on_local_file_delete(FileCtx) of
+    case dir_size_stats:on_file_deleted_locally(FileCtx) of
         no_references_left ->
             remove_or_handle_opened_file(UserCtx, FileCtx, ?ALL_DOCS);
         has_at_least_one_reference ->
@@ -506,8 +506,9 @@ maybe_delete_parent_link(FileCtx, UserCtx, false) ->
     {FileName, FileCtx3} = file_ctx:get_aliased_name(FileCtx, UserCtx),
     {ParentGuid, FileCtx4} = file_tree:get_parent_guid_if_not_logically_detached(FileCtx3, UserCtx),
     ParentUuid = file_id:guid_to_uuid(ParentGuid),
-    ok = file_meta_forest:delete(ParentUuid, Scope, FileName, FileUuid),
-    FileCtx4.
+    {ParentSyncMode, FileCtx5} = file_tree:get_parent_sync_mode(FileCtx4, UserCtx),
+    ok = file_meta_forest:delete(ParentUuid, Scope, ParentSyncMode, FileName, FileUuid),
+    FileCtx5.
 
 
 -spec delete_file_meta(file_ctx:ctx()) -> file_ctx:ctx().
@@ -515,9 +516,10 @@ delete_file_meta(FileCtx) ->
     % use get_file_doc_including_deleted because doc can be marked as deleted
     % inside file_meta record and get_file_doc could fail
     FileCtx2 = dataset_api:handle_file_deleted(FileCtx),
-    {FileDoc, FileCtx3} = file_ctx:get_file_doc_including_deleted(FileCtx2),
-    ok = file_meta:delete(FileDoc),
-    FileCtx3.
+    {ParentSyncMode, FileCtx3} = file_tree:get_parent_sync_mode(FileCtx2, undefined),
+    {FileDoc, FileCtx4} = file_ctx:get_file_doc_including_deleted(FileCtx3),
+    ok = file_meta:delete(FileDoc, ParentSyncMode),
+    FileCtx4.
 
 -spec delete_referenced_file_meta(file_ctx:ctx()) -> file_ctx:ctx().
 delete_referenced_file_meta(FileCtx) ->
@@ -633,13 +635,13 @@ rename_storage_file(FileCtx, SourceFileId, TargetFileId) ->
 
 -spec init_file_location_rename(file_meta:uuid(), helpers:file_id()) ->
     {ok, file_location:doc()} | {error, term()}.
-init_file_location_rename(FileUuid, TargetFileId) ->
+init_file_location_rename(FileUuid, TargetStorageFileId) ->
     LocId = file_location:local_id(FileUuid),
     fslogic_location_cache:update_location(FileUuid, LocId,
-        fun(FL = #file_location{file_id = FileId}) ->
+        fun(FL = #file_location{storage_file_id = StorageFileId}) ->
             {ok, FL#file_location{
-                file_id = TargetFileId,
-                rename_src_file_id = FileId
+                storage_file_id = TargetStorageFileId,
+                rename_src_storage_file_id = StorageFileId
             }}
         end, false).
 
@@ -648,7 +650,7 @@ init_file_location_rename(FileUuid, TargetFileId) ->
 finalize_file_location_rename(FileUuid) ->
     LocId = file_location:local_id(FileUuid),
     fslogic_location_cache:update_location(FileUuid, LocId, fun(FileLocation) ->
-        {ok, FileLocation#file_location{rename_src_file_id = undefined}}
+        {ok, FileLocation#file_location{rename_src_storage_file_id = undefined}}
     end, false).
 
 
