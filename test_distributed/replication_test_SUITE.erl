@@ -329,7 +329,7 @@ write_and_truncate_should_not_update_remote_file_location(Config) ->
     SessionId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W1)}}, Config),
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
     ExternalBlocks = [#file_block{offset = 0, size = 10}],
     {ok, FileGuid} =
         lfm_proxy:create(W1, SessionId, <<SpaceName/binary, "/test_file">>),
@@ -343,7 +343,7 @@ write_and_truncate_should_not_update_remote_file_location(Config) ->
         storage_id = <<"external_storage_id">>,
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = #{}
     },
@@ -421,7 +421,7 @@ read_should_synchronize_file(Config) ->
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     LocalProviderId = rpc:call(W1, oneprovider, get_id, []),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     override_space_providers_mock(Config, Workers, SpaceId, [LocalProviderId, ExternalProviderId]),
 
@@ -441,7 +441,7 @@ read_should_synchronize_file(Config) ->
             storage_id = <<"external_storage_id">>,
             provider_id = ExternalProviderId,
             blocks = ExternalBlocks,
-            file_id = ExternalFileId,
+            storage_file_id = ExternalStorageFileId,
             uuid = FileUuid,
             version_vector = #{}
         }
@@ -497,7 +497,7 @@ external_change_should_invalidate_blocks(Config) ->
     SessionId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W1)}}, Config),
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -521,7 +521,7 @@ external_change_should_invalidate_blocks(Config) ->
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
         recent_changes = {[], [ExternalBlocks]},
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = VVLocal
     },
@@ -619,7 +619,7 @@ remote_change_should_invalidate_only_updated_part_of_file(Config) ->
     SessionId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W1)}}, Config),
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -648,7 +648,7 @@ remote_change_should_invalidate_only_updated_part_of_file(Config) ->
         storage_id = <<"external_storage_id">>,
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = VVLocal,
         recent_changes = {[], ExternalChanges}
@@ -702,7 +702,7 @@ remote_change_without_history_should_invalidate_whole_data(Config) ->
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     SpaceId = <<"space_id1">>,
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -729,7 +729,7 @@ remote_change_without_history_should_invalidate_whole_data(Config) ->
         storage_id = <<"external_storage_id">>,
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = VVLocal,
         recent_changes = {[], []}
@@ -773,7 +773,7 @@ remote_change_of_size_should_notify_clients(Config) ->
     SessionId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W1)}}, Config),
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -797,7 +797,7 @@ remote_change_of_size_should_notify_clients(Config) ->
         storage_id = <<"external_storage_id">>,
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = VVLocal,
         recent_changes = {[], [{shrink, 8}]}
@@ -832,7 +832,7 @@ remote_change_of_blocks_should_notify_clients(Config) ->
     SessionId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W1)}}, Config),
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -856,7 +856,7 @@ remote_change_of_blocks_should_notify_clients(Config) ->
         storage_id = <<"external_storage_id">>,
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = VVLocal,
         recent_changes = {[], [[#file_block{offset = 1, size = 1}]]}
@@ -888,7 +888,7 @@ remote_irrelevant_change_should_not_notify_clients(Config) ->
     SessionId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W1)}}, Config),
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -924,7 +924,7 @@ remote_irrelevant_change_should_not_notify_clients(Config) ->
         storage_id = <<"external_storage_id">>,
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = VVLocal,
         recent_changes = {[], [ExternalBlocks, {shrink, 7}]}
@@ -959,7 +959,7 @@ conflicting_remote_changes_should_be_reconciled(Config) ->
     SessionId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W1)}}, Config),
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     ExternalProviderId = <<"zzz_external_provider_id">>, % should be greater than LocalId
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -987,7 +987,7 @@ conflicting_remote_changes_should_be_reconciled(Config) ->
         storage_id = <<"external_storage_id">>,
         provider_id = ExternalProviderId,
         blocks = ExternalBlocks,
-        file_id = ExternalFileId,
+        storage_file_id = ExternalStorageFileId,
         uuid = FileUuid,
         version_vector = VVLocal,
         recent_changes = {[], ExternalChanges}
@@ -1046,7 +1046,7 @@ replica_invalidate_should_migrate_unique_data(Config) ->
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     LocalProviderId = rpc:call(W1, oneprovider, get_id, []),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -1068,7 +1068,7 @@ replica_invalidate_should_migrate_unique_data(Config) ->
             storage_id = <<"external_storage_id">>,
             provider_id = ExternalProviderId,
             blocks = ExternalBlocks,
-            file_id = ExternalFileId,
+            storage_file_id = ExternalStorageFileId,
             uuid = FileUuid,
             version_vector = #{}
         }
@@ -1106,7 +1106,7 @@ replica_invalidate_should_truncate_storage_file_to_zero_size(Config) ->
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     LocalProviderId = rpc:call(W1, oneprovider, get_id, []),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test file
     {ok, FileGuid} =
@@ -1129,7 +1129,7 @@ replica_invalidate_should_truncate_storage_file_to_zero_size(Config) ->
             storage_id = <<"external_storage_id">>,
             provider_id = ExternalProviderId,
             blocks = ExternalBlocks,
-            file_id = ExternalFileId,
+            storage_file_id = ExternalStorageFileId,
             uuid = FileUuid,
             version_vector = #{}
         }
@@ -1160,7 +1160,7 @@ dir_replica_invalidate_should_invalidate_all_children(Config) ->
     [{SpaceId, SpaceName} | _] = ?config({spaces, <<"user1">>}, Config),
     LocalProviderId = rpc:call(W1, oneprovider, get_id, []),
     ExternalProviderId = <<"external_provider_id">>,
-    ExternalFileId = <<"external_file_id">>,
+    ExternalStorageFileId = <<"external_file_id">>,
 
     % create test files
     {ok, DirGuid} = lfm_proxy:mkdir(W1, SessionId, <<SpaceName/binary, "/dir">>),
@@ -1194,7 +1194,7 @@ dir_replica_invalidate_should_invalidate_all_children(Config) ->
             storage_id = <<"external_storage_id">>,
             provider_id = ExternalProviderId,
             blocks = ExternalBlocks,
-            file_id = ExternalFileId,
+            storage_file_id = ExternalStorageFileId,
             uuid = FileUuid1,
             version_vector = #{}
         }
@@ -1207,7 +1207,7 @@ dir_replica_invalidate_should_invalidate_all_children(Config) ->
             storage_id = <<"external_storage_id">>,
             provider_id = ExternalProviderId,
             blocks = ExternalBlocks,
-            file_id = ExternalFileId,
+            storage_file_id = ExternalStorageFileId,
             uuid = FileUuid2,
             version_vector = #{}
         }

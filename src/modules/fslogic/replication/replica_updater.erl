@@ -102,9 +102,9 @@ update(FileCtx, Blocks, FileSize, BumpVersion) ->
 %% Warning: In case of race with file_location deletion, deleted file_location will be updated.
 %% @end
 %%--------------------------------------------------------------------
--spec rename(file_ctx:ctx(), TargetFileId :: helpers:file_id()) ->
+-spec rename(file_ctx:ctx(), TargetStorageFileId :: helpers:file_id()) ->
     ok | {error, Reason :: term()}.
-rename(FileCtx, TargetFileId) ->
+rename(FileCtx, TargetStorageFileId) ->
     SpaceId = file_ctx:get_space_id_const(FileCtx),
     replica_synchronizer:apply(FileCtx,
         fun() ->
@@ -113,9 +113,9 @@ rename(FileCtx, TargetFileId) ->
             replica_changes:set_last_rename(
                 version_vector:bump_version(
                     LocationDoc#document{value = LocationDoc#document.value#file_location{
-                            file_id = TargetFileId
+                            storage_file_id = TargetStorageFileId
                     }}
-                ), TargetFileId, SpaceId
+                ), TargetStorageFileId, SpaceId
             )
         %todo VFS-2813 support multi location, reconcile other local replicas according to this one
         end).

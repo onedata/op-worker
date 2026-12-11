@@ -108,26 +108,32 @@ space_dir_attrs_need_membership_test(_Config) ->
 other_requests_are_refused_test(_Config) ->
     SpaceId = oct_background:get_space_id(?UNSUPPORTED_SPACE),
     SpaceDirGuid = space_dir:guid(SpaceId),
-    ExpError = ?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, oct_background:get_provider_id(paris)),
     SpacePath = <<"/", (atom_to_binary(?UNSUPPORTED_SPACE))/binary>>,
     KrakowSessId = oct_background:get_user_session_id(?TEST_USER, krakow),
     {ok, FileGuid} = ?assertMatch({ok, _}, ?rpc(krakow, lfm:create(
         KrakowSessId, SpaceDirGuid, generator:gen_name(), 8#644
     ))),
+    ExpError = ?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, oct_background:get_provider_id(paris)),
 
-    lists:foreach(fun({ClientType, ExpCode}) ->
+    lists:foreach(fun({ClientType, AssertRefused}) ->
         Sock = connect(ClientType),
-        ?assertEqual({error, ExpCode}, get_file_attr(Sock, FileGuid)),
-        ?assertEqual({error, ExpCode}, get_children_attrs(Sock, SpaceDirGuid)),
-        % whatever the code, the status carries the error itself
-        ?assertEqual({ExpCode, ExpError}, fuse_test_utils:send_failing_fuse_request(
-            Sock, {resolve_guid, #'ResolveGuid'{path = SpacePath}}
-        )),
+        AssertRefused(get_file_attr(Sock, FileGuid)),
+        AssertRefused(get_children_attrs(Sock, SpaceDirGuid)),
+        AssertRefused(resolve_guid(Sock, SpacePath)),
         ssl:close(Sock)
     end, [
-        {'ONECLIENT_TYPE', ?EINVAL},
-        % OneS3 answers ENXIO by telling the S3 client the bucket is served elsewhere
-        {'ONES3_TYPE', ?ENXIO}
+        % ENOENT alone may mean a missing file: the error in the description
+        % tells that the request was refused
+        {'ONECLIENT_TYPE', fun(Result) ->
+            {error, _, Description} = ?assertMatch({error, ?ENOENT, _}, Result),
+            ?assertEqual(errors:to_json(ExpError), json_utils:decode(Description))
+        end},
+        % OneS3 answers ENXIO by telling the S3 client the bucket is served
+        % elsewhere. The description still carries the error.
+        {'ONES3_TYPE', fun(Result) ->
+            {error, _, Description} = ?assertMatch({error, ?ENXIO, _}, Result),
+            ?assertEqual(errors:to_json(ExpError), json_utils:decode(Description))
+        end}
     ]).
 
 
@@ -147,19 +153,19 @@ requests_rooted_at_space_dir_are_refused_test(_Config) ->
         ]
     }),
     SpaceDirGuid = space_dir:guid(SpaceId),
-    ?assertMatch({ok, _}, ?rpc(paris, lfm:mkdir(
-        SessId, SpaceDirGuid, generator:gen_name(), 8#755
-    )), ?ATTEMPTS),
+    DirName = generator:gen_name(),
+    ?assertMatch({ok, _}, ?rpc(paris, lfm:mkdir(SessId, SpaceDirGuid, DirName, 8#755)), ?ATTEMPTS),
 
     {ok, StorageId} = ?rpc(paris, space_logic:get_local_supporting_storage(SpaceId)),
     ?assertEqual(ok, ?rpc(paris, storage_logic:revoke_space_support(StorageId, SpaceId))),
     ?assertEqual(false, ?rpc(paris, provider_logic:supports_space(SpaceId)), ?ATTEMPTS),
 
-    Name = generator:gen_name(),
-    ?assertEqual({error, ?EINVAL}, ?rpc(paris, lfm:ensure_dir(SessId, SpaceDirGuid, Name, 8#755))),
-    ?assertEqual({error, ?EINVAL}, ?rpc(paris, lfm:resolve_guid_by_relative_path(
-        SessId, SpaceDirGuid, Name
+    % the dir is still known here, so only the refusal leaves it unresolved
+    ?assertEqual({error, ?ENOENT}, ?rpc(paris, lfm:resolve_guid_by_relative_path(
+        SessId, SpaceDirGuid, DirName
     ))),
+    Name = generator:gen_name(),
+    ?assertEqual({error, ?ENOENT}, ?rpc(paris, lfm:ensure_dir(SessId, SpaceDirGuid, Name, 8#755))),
     ?assertEqual({error, not_found}, ?rpc(paris, file_meta_forest:get(
         file_id:guid_to_uuid(SpaceDirGuid), all, Name
     ))).
@@ -182,9 +188,9 @@ connect(ClientType) ->
 
 %% @private
 -spec get_file_attr(ssl:sslsocket(), file_id:file_guid()) ->
-    {ok, #'FileAttr'{}} | {error, atom()}.
+    {ok, #'FileAttr'{}} | {error, atom(), binary() | undefined}.
 get_file_attr(Sock, Guid) ->
-    fuse_test_utils:send_fuse_request(Sock, {file_request, #'FileRequest'{
+    fuse_test_utils:send_fuse_request_with_description(Sock, {file_request, #'FileRequest'{
         context_guid = Guid,
         file_request = {get_file_attr, #'GetFileAttr'{}}
     }}).
@@ -192,12 +198,19 @@ get_file_attr(Sock, Guid) ->
 
 %% @private
 -spec get_children_attrs(ssl:sslsocket(), file_id:file_guid()) ->
-    {ok, #'FileChildrenAttrs'{}} | {error, atom()}.
+    {ok, #'FileChildrenAttrs'{}} | {error, atom(), binary() | undefined}.
 get_children_attrs(Sock, Guid) ->
-    fuse_test_utils:send_fuse_request(Sock, {file_request, #'FileRequest'{
+    fuse_test_utils:send_fuse_request_with_description(Sock, {file_request, #'FileRequest'{
         context_guid = Guid,
         file_request = {get_file_children_attrs, #'GetFileChildrenAttrs'{offset = 0, size = 100}}
     }}).
+
+
+%% @private
+-spec resolve_guid(ssl:sslsocket(), file_meta:path()) ->
+    {ok, #'Uuid'{}} | {error, atom(), binary() | undefined}.
+resolve_guid(Sock, Path) ->
+    fuse_test_utils:send_fuse_request_with_description(Sock, {resolve_guid, #'ResolveGuid'{path = Path}}).
 
 
 %% @private

@@ -150,7 +150,7 @@ delete_of_opened_file_moves_it_on_storage_test(Config) ->
         file_lifecycle_test_utils:list_deleted_open_files_on_storage(Node, SpaceId)),
 
     ExpStorageFileId = filename:join([?DELETED_OPENED_FILES_DIR, FileGuid]),
-    ?assertMatch({ok, #file_location{file_id = ExpStorageFileId}},
+    ?assertMatch({ok, #file_location{storage_file_id = ExpStorageFileId}},
         lfm_proxy:get_file_location(Node, SessId, ?FILE_REF(FileGuid))),
 
     % releasing the last handle finally removes the storage file

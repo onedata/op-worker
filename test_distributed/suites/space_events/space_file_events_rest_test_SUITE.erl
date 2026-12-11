@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2025 ACK CYFRONET AGH
+%%% @copyright (C) 2025-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -153,7 +153,7 @@ non_existing_space_test(_Config) ->
     },
 
     ?assertMatch(
-        {error, {400, ?ERR_SPACE_NOT_SUPPORTED_BY(NonExistingSpaceId, _)}},
+        {error, {404, ?ERR_SPACE_NOT_SUPPORTED_BY(NonExistingSpaceId, _)}},
         space_file_events_test_sse_client:start(ClientArgs)
     ).
 

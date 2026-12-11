@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2019-2021 ACK CYFRONET AGH
+%%% @copyright (C) 2019-2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -20,6 +20,9 @@
 
 -include("middleware/middleware.hrl").
 -include("modules/logical_file_manager/lfm.hrl").
+
+
+-define(MAX_POSIX_PERMS_WITHOUT_STICKY_BIT, 8#777).
 
 
 %% middleware_router callbacks
@@ -51,15 +54,10 @@ data_spec(#op_req{gri = #gri{aspect = instance}}) ->
     
     #{required => #{
         id => {binary, guid},
-        ModeParam => {binary, fun(Mode) ->
-            try binary_to_integer(Mode, 8) of
-                ValidMode when ValidMode >= 0 andalso ValidMode =< 8#777 ->
-                    {true, ValidMode};
-                _ ->
-                    throw(?ERR_BAD_VALUE_NOT_IN_RANGE(?err_ctx(), ModeParam, 0, 8#777))
-            catch _:_ ->
-                throw(?ERR_BAD_VALUE_INTEGER(?err_ctx(), ModeParam))
-            end
+        ModeParam => {binary, fun(Value) ->
+            {true, middleware_utils:decode_posix_permissions(
+                Value, ModeParam, ?MAX_POSIX_PERMS_WITHOUT_STICKY_BIT
+            )}
         end}
     }};
 
@@ -70,7 +68,7 @@ data_spec(#op_req{gri = #gri{aspect = acl}}) -> #{
             try
                 {true, acl:from_json(JsonAcl, gui)}
             catch throw:{error, Errno} ->
-                throw(?ERR_POSIX(?err_ctx(), Errno))
+                throw(?to_od_error({error, Errno}))
             end
         end}
     }

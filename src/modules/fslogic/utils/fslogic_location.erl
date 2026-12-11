@@ -21,6 +21,7 @@
 -export([create_doc/4, create_doc/5, is_file_created/2, mark_file_created/3]).
 -export([create_imported_file_doc/7, update_imported_file_doc/2]).
 -export([get_local_blocks_and_fill_location_gaps/4, fill_location_gaps/5]).
+-export([set_main_hardlink/1, replace_main_hardlink/2, get_main_hardlink/1]).
 
 %%%===================================================================
 %%% API
@@ -44,14 +45,21 @@ create_doc(FileCtx, StorageFileCreated, GeneratedKey, QoSCheckSizeLimit, IsSyncE
     {StorageFileId, FileCtx2} = file_ctx:get_new_storage_file_id(FileCtx),
     {StorageId, FileCtx3} = file_ctx:get_storage_id(FileCtx2),
     {Size, FileCtx4} = file_ctx:get_file_size_from_remote_locations(FileCtx3),
+    % the reference list of an already deleted file is empty, so it does not name the main
+    % hardlink and the location is accounted to the file itself
+    MainHardlink = case file_ctx:list_references_const(FileCtx4) of
+        {ok, [FirstReference | _]} -> FirstReference;
+        _ -> FileUuid
+    end,
     Location = #file_location{
         provider_id = oneprovider:get_id(),
-        file_id = StorageFileId,
-        storage_id = StorageId,
-        uuid = FileUuid,
         space_id = SpaceId,
+        storage_id = StorageId,
+        storage_file_id = StorageFileId,
+        uuid = FileUuid,
         storage_file_created = StorageFileCreated,
-        size = Size
+        size = Size,
+        main_hardlink_uuid = MainHardlink
     },
     storage_sync_info:maybe_set_guid(StorageFileId, SpaceId, StorageId, FileGuid),
     LocId = file_location:local_id(FileUuid),
@@ -97,10 +105,10 @@ is_file_created(FileUuid, FileLocationId) ->
 -spec mark_file_created(file_meta:uuid(), file_location:id(),
     helpers:file_id()) -> {ok, file_location:doc()} | {error, term()}.
 mark_file_created(FileUuid, FileLocationId, StorageFileId) ->
-    fslogic_location_cache:update_location(FileUuid, FileLocationId,
+    fslogic_location_cache:update_location(fslogic_file_id:ensure_referenced_uuid(FileUuid), FileLocationId,
         fun(FileLocation = #file_location{storage_file_created = false}) ->
             {ok, FileLocation#file_location{storage_file_created = true,
-                file_id = StorageFileId}}
+                storage_file_id = StorageFileId}}
         end, false).
 
 
@@ -109,13 +117,14 @@ mark_file_created(FileUuid, FileLocationId, StorageFileId) ->
 create_imported_file_doc(SpaceId, StorageId, FileUuid, StorageFileId, Size, OwnerId, SyncedGid) ->
     Location = #file_location{
         provider_id = oneprovider:get_id(),
-        file_id = StorageFileId,
-        storage_id = StorageId,
-        uuid = FileUuid,
         space_id = SpaceId,
+        storage_id = StorageId,
+        storage_file_id = StorageFileId,
+        uuid = FileUuid,
         size = Size,
         storage_file_created = true,
-        synced_gid = SyncedGid
+        synced_gid = SyncedGid,
+        main_hardlink_uuid = FileUuid
     },
     LocationDoc = #document{
         key = file_location:local_id(FileUuid),
@@ -173,6 +182,48 @@ fill_location_gaps(ReqRange, FileLocation, LocalBlocks, Locations, Uuid) ->
     % fill gaps transform uid and emit
     fslogic_location_cache:set_final_blocks(FileLocation#file_location{
         uuid = Uuid}, BlocksWithFilledGaps).
+
+
+-spec set_main_hardlink(file_meta:uuid()) -> {ok, file_location:doc()}.
+set_main_hardlink(HardlinkUuid) ->
+    FileUuid = fslogic_file_id:ensure_referenced_uuid(HardlinkUuid),
+    FileLocationId = file_location:local_id(FileUuid),
+    fslogic_location_cache:update_location(FileUuid, FileLocationId,
+        fun(FileLocation = #file_location{}) ->
+            {ok, FileLocation#file_location{
+                main_hardlink_uuid = HardlinkUuid}}
+        end, false).
+
+
+%%--------------------------------------------------------------------
+%% @doc
+%% Sets NewMainHardlinkUuid as the main hardlink only if the current one is still ExpectedMainHardlinkUuid.
+%% @end
+%%--------------------------------------------------------------------
+-spec replace_main_hardlink(file_meta:uuid(), file_meta:uuid()) ->
+    {ok, file_location:doc()} | {error, main_hardlink_changed} | {error, term()}.
+replace_main_hardlink(ExpectedMainHardlinkUuid, NewMainHardlinkUuid) ->
+    FileUuid = fslogic_file_id:ensure_referenced_uuid(NewMainHardlinkUuid),
+    FileLocationId = file_location:local_id(FileUuid),
+    fslogic_location_cache:update_location(FileUuid, FileLocationId,
+        fun
+            (#file_location{main_hardlink_uuid = CurrentMainHardlinkUuid} = FileLocation)
+                when CurrentMainHardlinkUuid =:= ExpectedMainHardlinkUuid ->
+                {ok, FileLocation#file_location{main_hardlink_uuid = NewMainHardlinkUuid}};
+            (#file_location{}) ->
+                {error, main_hardlink_changed}
+        end, false).
+
+
+-spec get_main_hardlink(file_meta:uuid()) -> {ok, file_meta:uuid()} | {error, term()}.
+get_main_hardlink(FileUuid) ->
+    FileLocationId = file_location:local_id(fslogic_file_id:ensure_referenced_uuid(FileUuid)),
+    case fslogic_location_cache:get_location(FileLocationId, FileUuid, false) of
+        {ok, #document{value = #file_location{main_hardlink_uuid = MainHardlinkUuid}}} ->
+            {ok, MainHardlinkUuid};
+        {error, _} = Error ->
+            Error
+    end.
 
 
 %%%===================================================================

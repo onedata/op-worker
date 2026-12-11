@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Michal Stanisz
-%%% @copyright (C) 2021 ACK CYFRONET AGH
+%%% @copyright (C) 2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -17,6 +17,7 @@
 -include("modules/dataset/archive.hrl").
 -include("modules/datastore/datastore_models.hrl").
 -include("modules/datastore/datastore_runner.hrl").
+-include("modules/logical_file_manager/lfm.hrl").
 -include_lib("ctool/include/errors.hrl").
 -include_lib("ctool/include/logging.hrl").
 
@@ -58,7 +59,7 @@ execute_unsafe_job(Module, JobFunctionName, Options, Job, ErrorHandler) ->
         erlang:apply(Module, JobFunctionName, [Job | Options])
     catch
         _Class:{badmatch, {error, Reason}}:Stacktrace ->
-            ErrorHandler(Job, ?ERR_POSIX(?err_ctx(), Reason), Stacktrace);
+            ErrorHandler(Job, ?to_od_error({error, Reason}), Stacktrace);
         _Class:Reason:Stacktrace ->
             ErrorHandler(Job, Reason, Stacktrace)
     end.
