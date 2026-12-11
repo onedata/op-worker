@@ -23,7 +23,6 @@
 -include("proto/oneclient/proxyio_messages.hrl").
 -include("proto/oneclient/server_messages.hrl").
 -include("proto/oneprovider/dbsync_messages.hrl").
--include("proto/oneprovider/dbsync_messages2.hrl").
 -include("proto/oneprovider/provider_rpc_messages.hrl").
 -include("proto/oneprovider/provider_messages.hrl").
 -include("proto/oneprovider/remote_driver_messages.hrl").
@@ -48,7 +47,6 @@ from_protobuf(#'Status'{} = Msg) -> clproto_common_translator:from_protobuf(Msg)
 
 %% EVENT
 from_protobuf(#'Events'{} = Msg) -> clproto_event_translator:from_protobuf(Msg);
-from_protobuf(#'FlushEvents'{} = Msg) -> clproto_event_translator:from_protobuf(Msg);
 
 
 %% SUBSCRIPTION
@@ -59,7 +57,7 @@ from_protobuf(#'SubscriptionCancellation'{} = Msg) -> clproto_subscription_trans
 %% HANDSHAKE
 from_protobuf(#'ClientHandshakeRequest'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 from_protobuf(#'ProviderHandshakeRequest'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
-from_protobuf(#'Macaroon'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
+from_protobuf(#'AccessToken'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 from_protobuf(#'HandshakeResponse'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 
 
@@ -69,8 +67,6 @@ from_protobuf(#'ProcessingStatus'{} = Msg) -> clproto_connection_translator:from
 
 %% DIAGNOSTIC
 from_protobuf(#'Ping'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
-from_protobuf(#'GetProtocolVersion'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
-from_protobuf(#'ProtocolVersion'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 from_protobuf(#'GetConfiguration'{} = Msg) -> clproto_connection_translator:from_protobuf(Msg);
 
 
@@ -100,7 +96,6 @@ from_protobuf(#'ProviderRpcResponse'{} = Msg) -> clproto_provider_rpc_translator
 
 
 %% DBSYNC
-from_protobuf(#'DBSyncRequest'{} = Msg) -> clproto_dbsync_translator:from_protobuf(Msg);
 from_protobuf(#'DBSyncMessage'{} = Msg) -> clproto_dbsync_translator:from_protobuf(Msg);
 
 
@@ -112,8 +107,6 @@ from_protobuf(#'RemoteDocument'{} = Msg) -> clproto_remote_driver_translator:fro
 %% RTRANSFER
 from_protobuf(#'GenerateRTransferConnSecret'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
 from_protobuf(#'RTransferConnSecret'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
-from_protobuf(#'GetRTransferNodesIPs'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
-from_protobuf(#'RTransferNodesIPs'{} = Msg) -> clproto_rtransfer_translator:from_protobuf(Msg);
 
 
 %% OTHER
@@ -147,7 +140,6 @@ to_protobuf(#processing_status{} = Msg) -> clproto_connection_translator:to_prot
 
 %% DIAGNOSTIC
 to_protobuf(#pong{} = Msg) -> clproto_connection_translator:to_protobuf(Msg);
-to_protobuf(#protocol_version{} = Msg) -> clproto_connection_translator:to_protobuf(Msg);
 to_protobuf(#configuration{} = Msg) -> clproto_connection_translator:to_protobuf(Msg);
 
 
@@ -176,7 +168,6 @@ to_protobuf(#provider_rpc_response{} = Msg) -> clproto_provider_rpc_translator:t
 
 
 %% DBSYNC
-to_protobuf(#dbsync_request{} = Msg) -> clproto_dbsync_translator:to_protobuf(Msg);
 to_protobuf(#dbsync_message{} = Msg) -> clproto_dbsync_translator:to_protobuf(Msg);
 
 
@@ -188,8 +179,6 @@ to_protobuf(#remote_document{} = Msg) -> clproto_remote_driver_translator:to_pro
 %% RTRANSFER
 to_protobuf(#generate_rtransfer_conn_secret{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
 to_protobuf(#rtransfer_conn_secret{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
-to_protobuf(#get_rtransfer_nodes_ips{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
-to_protobuf(#rtransfer_nodes_ips{} = Msg) -> clproto_rtransfer_translator:to_protobuf(Msg);
 
 
 %% OTHER

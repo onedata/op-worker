@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2017 ACK CYFRONET AGH
+%%% @copyright (C) 2017-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -24,7 +24,7 @@
 -behaviour(worker_plugin_behaviour).
 
 -include("global_definitions.hrl").
--include("proto/oneprovider/dbsync_messages2.hrl").
+-include("proto/oneprovider/dbsync_messages.hrl").
 -include("modules/dbsync/dbsync.hrl").
 -include_lib("ctool/include/logging.hrl").
 
@@ -71,9 +71,9 @@ handle(ping) ->
     pong;
 handle(healthcheck) ->
     ok;
-handle({dbsync_message, _SessId, Msg = #tree_broadcast2{}}) ->
+handle({dbsync_message, _SessId, Msg = #tree_broadcast{}}) ->
     handle_tree_broadcast(Msg);
-handle({dbsync_message, SessId, Msg = #changes_request2{}}) ->
+handle({dbsync_message, SessId, Msg = #changes_request{}}) ->
     handle_changes_request(dbsync_utils:get_provider(SessId), Msg);
 handle({dbsync_message, SessId, Msg = #changes_batch{}}) ->
     handle_changes_batch(dbsync_utils:get_provider(SessId), undefined, Msg);
@@ -278,7 +278,7 @@ handle_changes_batch(ProviderId, MsgId, #changes_batch{
 %% @end
 %%--------------------------------------------------------------------
 -spec handle_changes_request(od_provider:id(), dbsync_communicator:changes_request()) -> ok.
-handle_changes_request(ProviderId, #changes_request2{
+handle_changes_request(ProviderId, #changes_request{
     space_id = SpaceId,
     since = Since,
     until = Until,
@@ -363,7 +363,7 @@ handle_changes_request(ProviderId, #changes_request2{
 %% @end
 %%--------------------------------------------------------------------
 -spec handle_tree_broadcast(dbsync_communicator:tree_broadcast()) -> ok.
-handle_tree_broadcast(BroadcastMsg = #tree_broadcast2{
+handle_tree_broadcast(BroadcastMsg = #tree_broadcast{
     src_provider_id = SrcProviderId,
     message_id = MsgId,
     message_body = Msg = #changes_batch{}

@@ -60,7 +60,7 @@
 -export([generate_ping_message/0, generate_ping_message/1]).
 
 -export([
-    send_fuse_request/2, send_fuse_request_with_description/2,
+    send_fuse_request/2, send_fuse_request_with_description/2, send_failing_fuse_request/2,
     create_file/3, create_file/5, create_777_mode_file/3,
     delete_file/2,
     make_link/4, make_link/5,
@@ -74,11 +74,8 @@
     emit_file_read_event/5,
     emit_file_written_event/5,
     get_subscriptions/1, get_subscriptions/2, get_subscriptions/3,
-    flush_events/3, flush_events/4,
 
-    get_protocol_version/1, get_protocol_version/2,
     generate_rtransfer_conn_secret/1, generate_rtransfer_conn_secret/2,
-    get_rtransfer_nodes_ips/1, get_rtransfer_nodes_ips/2,
 
     ping/1, ping/2
 ]).
@@ -193,7 +190,7 @@ connect_as_client(Node, Nonce, Token, Version) ->
     HandshakeMessage = #'ClientMessage'{
         message_body = {client_handshake_request, #'ClientHandshakeRequest'{
             session_id = Nonce,
-            macaroon = Token,
+            access_token = Token,
             version = Version,
             session_mode = 'NORMAL'
         }}
@@ -293,7 +290,7 @@ connect_via_token(Node, SocketOpts, Nonce, AccessToken, ClientType) ->
     HandshakeMessage = #'ClientMessage'{message_body = {client_handshake_request,
         #'ClientHandshakeRequest'{
             session_id = Nonce,
-            macaroon = #'Macaroon'{macaroon = AccessToken},
+            access_token = #'AccessToken'{access_token = AccessToken},
             version = Version,
             session_mode = 'NORMAL',
             client_type = ClientType
@@ -418,14 +415,6 @@ generate_get_children_attrs_message(RootGuid, MsgId) ->
         context_guid = RootGuid,
         file_request = {get_file_children_attrs,
             #'GetFileChildrenAttrs'{offset = 0, size = 100}}
-    }},
-    generate_fuse_request_message(MsgId, FuseRequest).
-
-generate_get_children_message(RootGuid, MsgId) ->
-    FuseRequest = {file_request, #'FileRequest'{
-        context_guid = RootGuid,
-        file_request = {get_file_children,
-            #'GetFileChildren'{offset = 0, size = 100}}
     }},
     generate_fuse_request_message(MsgId, FuseRequest).
 
@@ -566,20 +555,42 @@ send_fuse_request(Sock, FuseRequest) ->
 -spec send_fuse_request_with_description(ssl:sslsocket(), tuple()) ->
     ok | {ok, term()} | {error, atom(), binary() | undefined}.
 send_fuse_request_with_description(Sock, FuseRequest) ->
-    MsgId = ?MSG_ID,
-    ok = ssl:send(Sock, generate_fuse_request_message(MsgId, FuseRequest)),
-    #'ServerMessage'{message_body = {fuse_response, #'FuseResponse'{
+    #'FuseResponse'{
         status = #'Status'{code = Code, description = Description},
         fuse_response = Response
-    }}} = ?assertMatch(#'ServerMessage'{
-        message_id = MsgId,
-        message_body = {fuse_response, #'FuseResponse'{}}
-    }, receive_server_message()),
+    } = request_fuse_response(Sock, FuseRequest),
     case {Code, Response} of
         {ok, undefined} -> ok;
         {ok, {_, Content}} -> {ok, Content};
         _ -> {error, Code, Description}
     end.
+
+
+%%--------------------------------------------------------------------
+%% @doc
+%% Sends a fuse request that fails and returns the code of its status with
+%% the error that the status carries.
+%% @end
+%%--------------------------------------------------------------------
+-spec send_failing_fuse_request(ssl:sslsocket(), tuple()) -> {atom(), errors:error()}.
+send_failing_fuse_request(Sock, FuseRequest) ->
+    #'FuseResponse'{
+        status = #'Status'{code = Code, description = Description}
+    } = request_fuse_response(Sock, FuseRequest),
+    ?assertNotEqual(?OK, Code),
+    {Code, errors:from_json(json_utils:decode(Description))}.
+
+
+%% @private
+-spec request_fuse_response(ssl:sslsocket(), tuple()) -> #'FuseResponse'{}.
+request_fuse_response(Sock, FuseRequest) ->
+    MsgId = ?MSG_ID,
+    ok = ssl:send(Sock, generate_fuse_request_message(MsgId, FuseRequest)),
+    #'ServerMessage'{message_body = {fuse_response, Response}} = ?assertMatch(#'ServerMessage'{
+        message_id = MsgId,
+        message_body = {fuse_response, #'FuseResponse'{}}
+    }, receive_server_message()),
+    Response.
 
 
 create_file(Sock, RootGuid, Filename) ->
@@ -714,10 +725,10 @@ ls(Conn, DirId) ->
     ls(Conn, DirId, ?MSG_ID).
 
 ls(Conn, DirId, MsgId) ->
-    ok = ssl:send(Conn, generate_get_children_message(DirId, MsgId)),
+    ok = ssl:send(Conn, generate_get_children_attrs_message(DirId, MsgId)),
     #'ServerMessage'{message_body = {fuse_response, #'FuseResponse'{
-        fuse_response = {file_children, #'FileChildren'{
-            child_links = ChildLinks
+        fuse_response = {file_children_attrs, #'FileChildrenAttrs'{
+            child_attrs = ChildAttrs
         }}
     }}} = ?assertMatch(#'ServerMessage'{
         message_body = {fuse_response, #'FuseResponse'{
@@ -725,7 +736,7 @@ ls(Conn, DirId, MsgId) ->
         },
         message_id = MsgId
     }, receive_server_message()),
-    ChildLinks.
+    ChildAttrs.
 
 
 emit_file_read_event(Conn, StreamId, Seq, FileGuid, Blocks) ->
@@ -814,48 +825,6 @@ get_subscriptions(Conn, ChosenSubscriptions, MsgId) ->
     end.
 
 
-flush_events(Conn, ProviderId, SubscriptionId) ->
-    flush_events(Conn, ProviderId, SubscriptionId, ok).
-
-flush_events(Conn, ProviderId, SubscriptionId, Code) ->
-    flush_events(Conn, ProviderId, SubscriptionId, ?MSG_ID, Code).
-
-flush_events(Conn, ProviderId, SubscriptionId, MsgId, Code) ->
-    Msg = #'ClientMessage'{
-        message_id = MsgId,
-        message_body = {flush_events, #'FlushEvents'{
-            provider_id = ProviderId,
-            context = term_to_binary(?IRRELEVANT_FIELD_VALUE),
-            subscription_id = SubscriptionId
-        }}
-    },
-    RawMsg = messages:encode_msg(Msg),
-    ok = ssl:send(Conn, RawMsg),
-
-    ?assertMatch(#'ServerMessage'{message_body = {status, #'Status'{
-        code = Code
-    }}, message_id = MsgId}, receive_server_message([], 10), ?ATTEMPTS).
-
-
-get_protocol_version(Conn) ->
-    get_protocol_version(Conn, ?MSG_ID).
-
-get_protocol_version(Conn, MsgId) ->
-    Msg = #'ClientMessage'{
-        message_id = MsgId,
-        message_body = {get_protocol_version, #'GetProtocolVersion'{}}
-    },
-    RawMsg = messages:encode_msg(Msg),
-    ok = ssl:send(Conn, RawMsg),
-
-    #'ServerMessage'{message_body = {_, #'ProtocolVersion'{
-        major = Major, minor = Minor
-    }}} = ?assertMatch(#'ServerMessage'{
-        message_id = MsgId,
-        message_body = {protocol_version, #'ProtocolVersion'{}}
-    }, receive_server_message()),
-
-    {Major, Minor}.
 
 
 generate_rtransfer_conn_secret(Conn) ->
@@ -881,29 +850,6 @@ generate_rtransfer_conn_secret(Conn, MsgId) ->
     }, receive_server_message()),
 
     Secret.
-
-
-get_rtransfer_nodes_ips(Conn) ->
-    get_rtransfer_nodes_ips(Conn, ?MSG_ID).
-
-get_rtransfer_nodes_ips(Conn, MsgId) ->
-    ClientMsg = #'ClientMessage'{
-        message_id = MsgId,
-        message_body = {get_rtransfer_nodes_ips, #'GetRTransferNodesIPs'{}}
-    },
-    RawMsg = messages:encode_msg(ClientMsg),
-    ssl:send(Conn, RawMsg),
-
-    #'ServerMessage'{
-        message_body = {rtransfer_nodes_ips, #'RTransferNodesIPs'{
-            nodes = RespNodes
-        }}
-    } = ?assertMatch(#'ServerMessage'{
-        message_id = MsgId,
-        message_body = {rtransfer_nodes_ips, #'RTransferNodesIPs'{}}
-    }, receive_server_message()),
-
-    RespNodes.
 
 
 generate_ping_message() ->

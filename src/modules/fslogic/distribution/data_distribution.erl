@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2022 ACK CYFRONET AGH
+%%% @copyright (C) 2022-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -109,20 +109,6 @@ gather_dir_distribution(FileCtx) ->
     DistributionPerProvider = maps:map(fun 
         (_ProviderId, {ok, ProviderDistributionResult}) ->
             build_provider_dir_distribution(ProviderDistributionResult);
-        (ProviderId, ?ERROR_NOT_SUPPORTED) ->
-            % peer provider is in older version, maybe it understands older request
-            % @TODO VFS-12867 remove in next major release after 22.02.*
-            case provider_rpc:call(ProviderId, FileGuid,
-                (maps:get(ProviderId, RequestsPerProvider))#provider_dir_distribution_get_request.stats_request)
-            of
-                {ok, CurrentDirStats} ->
-                    build_provider_dir_distribution(#provider_dir_distribution_get_result{
-                        current_dir_size_stats = CurrentDirStats,
-                        locations_per_storage = #{<<"unknown">> => ?ERROR_NOT_SUPPORTED}
-                    });
-                {error, _} = E ->
-                    E
-            end;
         (_ProviderId, {error, _} = Error) ->
             Error
     end, SizeStatsPerProvider),

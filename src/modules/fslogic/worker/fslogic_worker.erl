@@ -77,7 +77,7 @@
 -define(EXOMETER_TIME_NAME(Param), ?exometer_name(?MODULE, time,
     list_to_atom(atom_to_list(Param) ++ "_time"))).
 -define(EXOMETER_COUNTERS, [get_file_attr, get_child_attr, change_mode,
-    update_times, delete_file, create_dir, get_file_children,
+    update_times, delete_file, create_dir,
     get_file_children_attrs, rename, create_file, make_file, open_file, release,
     get_file_location, truncate, synchronize_block,
     synchronize_block_and_compute_checksum, get_xattr, set_xattr, remove_xattr,
@@ -107,7 +107,6 @@
     read_symlink,
 
     get_file_attr,
-    get_file_children,
     get_child_attr,
     get_file_children_attrs
 ]).
@@ -465,7 +464,8 @@ assert_request_can_be_handled_locally(UserCtx, FileCtx, Request) ->
                 case user_ctx:get_client_type(UserCtx) of
                     % OneS3 tells the S3 client that the bucket is served by
                     % another endpoint; ENXIO is used for nothing else
-                    ones3 -> throw({?ENXIO, <<"Requested space is not supported on this Oneprovider.">>});
+                    % TODO VFS-10594 throw the error alone once OneS3 tells errors apart by their id
+                    ones3 -> throw(#status{code = ?ENXIO, error = Error});
                     _ -> throw(Error)
                 end
             end
@@ -580,8 +580,6 @@ handle_file_request(UserCtx, #move_to_trash{emit_events = EmitEvents}, FileCtx) 
     delete_req:delete_using_trash(UserCtx, FileCtx, EmitEvents);
 handle_file_request(UserCtx, #create_dir{name = Name, mode = Mode}, ParentFileCtx) ->
     dir_req:mkdir(UserCtx, ParentFileCtx, Name, Mode);
-handle_file_request(UserCtx, #get_file_children{listing_options = ListingOpts}, FileCtx) ->
-    dir_req:list_children(UserCtx, FileCtx, ListingOpts);
 handle_file_request(UserCtx, #get_file_children_attrs{
     listing_options = ListingOpts,
     attributes = Attributes
@@ -595,8 +593,6 @@ handle_file_request(UserCtx, #rename{
     rename_req:rename(UserCtx, SourceFileCtx, TargetParentFileCtx, TargetName);
 handle_file_request(UserCtx, #create_file{name = Name, flag = Flag, mode = Mode}, ParentFileCtx) ->
     file_req:create_file(UserCtx, ParentFileCtx, Name, Mode, Flag);
-handle_file_request(UserCtx, #storage_file_created{}, FileCtx) ->
-    file_req:storage_file_created(UserCtx, FileCtx);
 handle_file_request(UserCtx, #make_file{name = Name, mode = Mode}, ParentFileCtx) ->
     file_req:make_file(UserCtx, ParentFileCtx, Name, Mode);
 handle_file_request(UserCtx, #make_link{target_parent_guid = TargetParentGuid, target_name = Name}, TargetFileCtx) ->

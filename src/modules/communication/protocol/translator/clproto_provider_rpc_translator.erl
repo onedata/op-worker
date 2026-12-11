@@ -134,7 +134,7 @@ from_protobuf(#'TimeSeriesSliceGetResult'{
 }) ->
     ts_browse_result:from_json(json_utils:decode(EncodedSliceGetResult));
 from_protobuf(#'ProviderRegDistributionGetResult'{
-    logical_size = VirtualSize, % TODO VFS-11386 - logical size is renamed to virtual_size ; change clproto with next major version
+    virtual_size = VirtualSize,
     distribution_per_storage = DistributionPerStorage
 }) ->
     {BlocksPerStorage, LocationsPerStorage} = lists:foldl(
@@ -180,12 +180,6 @@ to_protobuf(#provider_rpc_call{
         file_guid = FileGuid,
         operation = to_protobuf(Request)
     }};
-to_protobuf(#provider_current_dir_size_stats_browse_request{
-    stat_names = StatNames
-}) ->
-    {provider_current_dir_size_stats_browse_request, #'ProviderCurrentDirSizeStatsBrowseRequest'{
-        stat_names = StatNames
-    }};
 to_protobuf(#provider_historical_dir_size_stats_browse_request{
     request = Request
 }) ->
@@ -195,10 +189,8 @@ to_protobuf(#provider_historical_dir_size_stats_browse_request{
 to_protobuf(#provider_dir_distribution_get_request{
     stats_request = StatsRequest
 }) ->
-    % @TODO VFS-12867 tuple format kept for compatibility reasons; remove in next major release after 22.02.*
-    {provider_current_dir_size_stats_browse_request, TranslatedStatsRequest} = to_protobuf(StatsRequest),
     {provider_dir_distribution_get_request, #'ProviderDirDistributionGetRequest'{
-        stats_request = TranslatedStatsRequest
+        stats_request = current_dir_size_stats_browse_request_to_protobuf(StatsRequest)
     }};
 to_protobuf(#time_series_layout_get_request{}) ->
     {time_series_layout_get_request, #'TimeSeriesLayoutGetRequest'{}};
@@ -245,27 +237,9 @@ to_protobuf(#provider_dir_distribution_get_result{
     current_dir_size_stats = DirSizeStats,
     locations_per_storage = LocationsPerStorage
 }) ->
-    % @TODO VFS-12867 tuple format kept for compatibility reasons; remove in next major release after 22.02.*
-    {provider_current_dir_size_stats_browse_result, TranslatedDirSizeStats} = to_protobuf(DirSizeStats),
-
     {provider_dir_distribution_get_result, #'ProviderDirDistributionGetResult'{
-        dir_size_stats = TranslatedDirSizeStats,
+        dir_size_stats = current_dir_size_stats_browse_result_to_protobuf(DirSizeStats),
         storage_location = locations_per_storage_to_protobuf(LocationsPerStorage)
-    }};
-to_protobuf(#provider_current_dir_size_stats_browse_result{
-    status = ok,
-    result = Stats
-}) ->
-    {provider_current_dir_size_stats_browse_result, #'ProviderCurrentDirSizeStatsBrowseResult'{
-        stats_as_json = json_utils:encode(Stats)
-    }};
-to_protobuf(#provider_current_dir_size_stats_browse_result{
-    status = error,
-    result = #{<<"error">> := Error} = Result
-}) ->
-    {provider_current_dir_size_stats_browse_result, #'ProviderCurrentDirSizeStatsBrowseResult'{
-        stats_as_json = <<>>, % this field is required and must be provided for compatibility with older providers
-        error_json = json_utils:encode(Result#{<<"error">> => errors:to_json(Error)})
     }};
 to_protobuf(#time_series_layout_get_result{
     layout = Layout
@@ -283,7 +257,7 @@ to_protobuf(#provider_reg_distribution_get_result{
     locations_per_storage = LocationsPerStorage
 }) ->
     {provider_reg_distribution_get_result, #'ProviderRegDistributionGetResult'{
-        logical_size = VirtualSize, % TODO VFS-11386 - logical size is renamed to virtual_size ; change clproto with next major version
+        virtual_size = VirtualSize,
         distribution_per_storage = maps:fold(fun(StorageId, StorageBlocks, Acc) ->
             [#'StorageRegDistributionGetResult'{
                 storage_id = StorageId,
@@ -313,6 +287,41 @@ to_protobuf(undefined) -> undefined.
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
+
+%% @private
+-spec current_dir_size_stats_browse_request_to_protobuf(
+    #provider_current_dir_size_stats_browse_request{}
+) ->
+    #'ProviderCurrentDirSizeStatsBrowseRequest'{}.
+current_dir_size_stats_browse_request_to_protobuf(#provider_current_dir_size_stats_browse_request{
+    stat_names = StatNames
+}) ->
+    #'ProviderCurrentDirSizeStatsBrowseRequest'{
+        stat_names = StatNames
+    }.
+
+
+%% @private
+-spec current_dir_size_stats_browse_result_to_protobuf(
+    #provider_current_dir_size_stats_browse_result{}
+) ->
+    #'ProviderCurrentDirSizeStatsBrowseResult'{}.
+current_dir_size_stats_browse_result_to_protobuf(#provider_current_dir_size_stats_browse_result{
+    status = ok,
+    result = Stats
+}) ->
+    #'ProviderCurrentDirSizeStatsBrowseResult'{
+        stats_as_json = json_utils:encode(Stats)
+    };
+current_dir_size_stats_browse_result_to_protobuf(#provider_current_dir_size_stats_browse_result{
+    status = error,
+    result = #{<<"error">> := Error} = Result
+}) ->
+    #'ProviderCurrentDirSizeStatsBrowseResult'{
+        stats_as_json = <<>>, % a required field of the message
+        error_json = json_utils:encode(Result#{<<"error">> => errors:to_json(Error)})
+    }.
+
 
 %% @private
 -spec locations_per_storage_from_protobuf([#'StorageLocation'{}]) -> 

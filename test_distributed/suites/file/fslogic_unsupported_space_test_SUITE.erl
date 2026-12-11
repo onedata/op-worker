@@ -128,9 +128,11 @@ other_requests_are_refused_test(_Config) ->
             {error, _, Description} = ?assertMatch({error, ?ENOENT, _}, Result),
             ?assertEqual(errors:to_json(ExpError), json_utils:decode(Description))
         end},
-        % OneS3 answers ENXIO by telling the S3 client the bucket is served elsewhere
+        % OneS3 answers ENXIO by telling the S3 client the bucket is served
+        % elsewhere. The description still carries the error.
         {'ONES3_TYPE', fun(Result) ->
-            ?assertMatch({error, ?ENXIO, _}, Result)
+            {error, _, Description} = ?assertMatch({error, ?ENXIO, _}, Result),
+            ?assertEqual(errors:to_json(ExpError), json_utils:decode(Description))
         end}
     ]).
 

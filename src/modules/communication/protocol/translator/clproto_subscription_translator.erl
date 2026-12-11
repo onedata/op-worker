@@ -36,22 +36,6 @@ from_protobuf(#'Subscription'{
         id = integer_to_binary(Id),
         type = from_protobuf(Record)
     };
-from_protobuf(#'FileReadSubscription'{
-    counter_threshold = CounterThreshold,
-    time_threshold = TimeThreshold
-}) ->
-    #file_read_subscription{
-        counter_threshold = CounterThreshold,
-        time_threshold = TimeThreshold
-    };
-from_protobuf(#'FileWrittenSubscription'{
-    counter_threshold = CounterThreshold,
-    time_threshold = TimeThreshold
-}) ->
-    #file_written_subscription{
-        counter_threshold = CounterThreshold,
-        time_threshold = TimeThreshold
-    };
 from_protobuf(#'FileAttrChangedSubscription'{
     file_uuid = FileGuid,
     time_threshold = TimeThreshold

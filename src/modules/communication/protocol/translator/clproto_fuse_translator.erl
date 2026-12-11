@@ -8,8 +8,7 @@
 %%% @doc
 %%% Module handling translations between protobuf and internal protocol.
 %%% op-worker is the server of these messages, so requests are translated
-%%% only from protobuf and responses only to protobuf. FileAttr and
-%%% FileLocation are also decoded, as parts of the events a client may send.
+%%% only from protobuf and responses only to protobuf.
 %%% @end
 %%%-------------------------------------------------------------------
 -module(clproto_fuse_translator).
@@ -77,32 +76,6 @@ from_protobuf(#'VerifyStorageTestFile'{
         file_id = FId,
         file_content = FContent
     };
-from_protobuf(#'FileAttr'{} = FileAttr) ->
-    Xattrs = lists:foldl(fun(Xattr, Acc) ->
-        #xattr{name = Name, value = Value} = from_protobuf(Xattr),
-        Acc#{Name => Value}
-    end, #{}, FileAttr#'FileAttr'.xattrs),
-    #file_attr{
-        guid = FileAttr#'FileAttr'.uuid,
-        name = FileAttr#'FileAttr'.name,
-        mode = FileAttr#'FileAttr'.mode,
-        parent_guid = FileAttr#'FileAttr'.parent_uuid,
-        uid = FileAttr#'FileAttr'.uid,
-        gid = FileAttr#'FileAttr'.gid,
-        atime = FileAttr#'FileAttr'.atime,
-        mtime = FileAttr#'FileAttr'.mtime,
-        ctime = FileAttr#'FileAttr'.ctime,
-        type = FileAttr#'FileAttr'.type,
-        size = FileAttr#'FileAttr'.size,
-        %% @TODO VFS-11722 - send undefined to oneclient
-        provider_id = utils:ensure_defined(FileAttr#'FileAttr'.provider_id, <<"unknown">>, undefined),
-        shares = FileAttr#'FileAttr'.shares,
-        owner_id = utils:ensure_defined(FileAttr#'FileAttr'.owner_id, <<"unknown">>, undefined),
-        is_fully_replicated = FileAttr#'FileAttr'.fully_replicated,
-        hardlink_count = FileAttr#'FileAttr'.nlink,
-        index = file_listing:decode_index(FileAttr#'FileAttr'.index),
-        xattrs = Xattrs
-    };
 from_protobuf(#'Xattr'{
     name = Name,
     value = Value
@@ -111,27 +84,6 @@ from_protobuf(#'Xattr'{
         name = Name,
         value = json_utils:decode(Value)
     };
-from_protobuf(#'FileLocation'{} = Record) ->
-    #file_location{
-        uuid = file_id:guid_to_uuid(Record#'FileLocation'.uuid),
-        provider_id = Record#'FileLocation'.provider_id,
-        space_id = Record#'FileLocation'.space_id,
-        storage_id = Record#'FileLocation'.storage_id,
-        storage_file_id = Record#'FileLocation'.file_id,
-        blocks = lists:map(
-            fun(#'FileBlock'{offset = Offset, size = Size}) ->
-                #file_block{offset = Offset, size = Size}
-            end, Record#'FileLocation'.blocks)
-    };
-from_protobuf(#'FSync'{
-    data_only = DataOnly,
-    handle_id = HandleId
-}) ->
-    #fsync{
-        data_only = DataOnly,
-        handle_id = HandleId
-    };
-
 
 %% FILE REQUEST
 from_protobuf(#'FileRequest'{} = Msg) -> clproto_file_req_translator:from_protobuf(Msg);
@@ -154,14 +106,6 @@ to_protobuf(#fuse_response{
         status = StatProto,
         fuse_response = to_protobuf(FuseResponse)
     }};
-to_protobuf(#child_link{
-    guid = FileGuid,
-    name = Name
-}) ->
-    #'ChildLink'{
-        uuid = FileGuid,
-        name = Name
-    };
 to_protobuf(#file_attr{} = FileAttr) ->
     TranslatedXattrs =
         maps:fold(fun(XattrName, XattrValue, Acc) ->
@@ -204,15 +148,6 @@ to_protobuf(#xattr{
     }};
 to_protobuf(#xattr_list{names = Names}) ->
     {xattr_list, #'XattrList'{names = Names}};
-to_protobuf(#file_children{
-    child_links = FileEntries,
-    pagination_token = PaginationToken
-}) ->
-    {file_children, #'FileChildren'{
-        child_links = [to_protobuf(E) || E <- FileEntries],
-        index_token = file_listing:encode_pagination_token(PaginationToken),
-        is_last = file_listing:is_finished(PaginationToken)
-    }};
 to_protobuf(#file_children_attrs{
     child_attrs = Children,
     pagination_token = ListingToken
@@ -321,13 +256,6 @@ to_protobuf(#symlink{
 }) ->
     {symlink, #'Symlink'{
         link = Link
-    }};
-to_protobuf(#file_opened_extended{} = Record) ->
-    {file_opened_extended, #'FileOpenedExtended'{
-        handle_id = Record#file_opened_extended.handle_id,
-        provider_id = Record#file_opened_extended.provider_id,
-        file_id = Record#file_opened_extended.file_id,
-        storage_id = Record#file_opened_extended.storage_id
     }};
 to_protobuf(#fs_stats{
     space_id = SpaceId,
