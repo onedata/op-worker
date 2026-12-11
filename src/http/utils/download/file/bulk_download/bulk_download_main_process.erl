@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Michal Stanisz
-%%% @copyright (C) 2021 ACK CYFRONET AGH
+%%% @copyright (C) 2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -237,7 +237,15 @@ stream_file(State, SessionId, FileAttrs, FileRelativePath) ->
                     send_data(BytesToSend, InFunState#state{tar_stream = FinalTarStream, send_retry_delay = SendRetryDelay}),
                 {NewDelay, UpdatedInFunState}
             end),
-            FinalState = file_content_streamer:stream_bytes_range(StreamingCtx3, Range, UpdatedState1),
+            FinalState = try
+                file_content_streamer:stream_bytes_range(StreamingCtx3, Range, UpdatedState1)
+            catch throw:{error, _} = Error ->
+                % the file's tar header, with its size, is already sent: the file can't be skipped
+                BulkDownloadId = State#state.id,
+                ?warning(?autoformat_with_msg("Bulk download aborted: reading a file failed",
+                    [BulkDownloadId, Guid, Error])),
+                finalize(UpdatedState1, {read_failed, Error})
+            end,
             lfm:monitored_release(FileHandle),
             FinalState;
         ignored ->
@@ -349,7 +357,7 @@ wait_for_conn(#state{id = Id} = State) ->
     receive
         ?MSG_ABORT(From) ->
             From ! {aborted, self(), State#state.traverse_incarnation},
-            finalize(State);
+            finalize(State, aborted);
         ?MSG_DATA_SENT(NewDelay) ->
             State#state{send_retry_delay = NewDelay};
         ?MSG_CHECK_OFFSET(NewConn, Offset) ->
@@ -361,7 +369,7 @@ wait_for_conn(#state{id = Id} = State) ->
     after ?BULK_DOWNLOAD_RESUME_TIMEOUT ->
         file_download_code:remove(Id),
         bulk_download_task:delete(Id),
-        finalize(State)
+        finalize(State, resume_timeout)
     end.
 
 
@@ -378,8 +386,13 @@ wait_for_conn_upon_finish(State) ->
 handle_resume(State, NewConn, ResumeOffset) ->
     UpdatedState = State#state{connection_pid = NewConn},
     case resend_unreceived_data(UpdatedState, ResumeOffset) of
-        true -> ok;
-        false -> NewConn ! ?MSG_ERROR
+        true ->
+            ok;
+        false ->
+            BulkDownloadId = State#state.id,
+            ?warning(?autoformat_with_msg("Bulk download can't resume: the data at the offset "
+                "is no longer buffered", [BulkDownloadId, ResumeOffset])),
+            NewConn ! ?MSG_ERROR
     end,
     UpdatedState.
 
@@ -416,12 +429,13 @@ is_offset_within_buffer_bounds(#state{buffer = Buffer, sent_bytes = SentBytes}, 
 
 
 %% @private
--spec finalize(state()) -> no_return().
-finalize(#state{tar_stream = TarStream} = State) ->
+-spec finalize(state(), Reason :: term()) -> no_return().
+finalize(#state{tar_stream = TarStream} = State, Reason) ->
     traverse:cancel(bulk_download_traverse:get_pool_name(), traverse_id(State)),
     % tar stream could have already been closed, so crash here is expected
     catch tar_utils:close_archive_stream(TarStream),
-    exit(kill).
+    % on a shutdown the connection process aborts its stream with no log of its own
+    exit({shutdown, Reason}).
 
 
 %% @private

@@ -158,17 +158,8 @@ sanitize_params(#op_req{
             RequiredParamsDependingOnAspect
     end,
     PosixPermissionsValidateFun = fun(Key) ->
-        fun(Mode) ->
-            try binary_to_integer(Mode, 8) of
-                ValidMode when ValidMode >= 0 andalso ValidMode =< 8#1777 ->
-                    {true, ValidMode};
-                _ ->
-                    % TODO VFS-14003 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
-                    throw(?ERR_BAD_VALUE_NOT_IN_RANGE(?err_ctx(), Key, 0, 8#1777))
-            catch _:_ ->
-                % TODO VFS-14003 add basis of number system to ?ERR_BAD_VALUE_NOT_IN_RANGE
-                throw(?ERR_BAD_VALUE_INTEGER(?err_ctx(), Key))
-            end
+        fun(Value) ->
+            {true, middleware_utils:decode_posix_permissions(Value, Key, ?MAX_POSIX_PERMS)}
         end
     end,
     AllOptionalParams = OptionalParamsDependingOnAspect#{
@@ -399,7 +390,6 @@ resolve_target_file(#op_req{
     data = Data
 }) ->
     PathInfo = maps:get(path, Data, []),
-    Mode = maps:get(<<"mode">>, Data, ?DEFAULT_DIR_MODE),
     CreateDirs = maps:get(<<"create_parents">>, Data, ?DEFAULT_CREATE_PARENTS_FLAG),
 
     FilePath = case Operation of
@@ -409,7 +399,8 @@ resolve_target_file(#op_req{
 
     Result = case {Operation, CreateDirs} of
         {create, true} ->
-            lfm:ensure_dir(SessionId, BaseDirGuid, FilePath, Mode);
+            % the requested permissions go to the created file only, as in `mkdir -p -m`
+            lfm:ensure_dir(SessionId, BaseDirGuid, FilePath, ?DEFAULT_DIR_PERMS);
         _ ->
             lfm:resolve_guid_by_relative_path(SessionId, BaseDirGuid, FilePath)
     end,

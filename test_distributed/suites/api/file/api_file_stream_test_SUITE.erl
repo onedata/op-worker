@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -16,6 +16,7 @@
 -include("modules/fslogic/fslogic_common.hrl").
 -include("modules/logical_file_manager/lfm.hrl").
 -include("file/file_tree_test.hrl").
+-include("test_rpc.hrl").
 -include("proto/oneclient/common_messages.hrl").
 -include_lib("ctool/include/test/performance.hrl").
 -include_lib("ctool/include/graph_sync/gri.hrl").
@@ -45,7 +46,9 @@
     rest_download_dir_at_path_test/1,
 
     sync_first_file_block_test/1,
-    bulk_download_dir_retry_teardown_test/1
+    bulk_download_dir_retry_teardown_test/1,
+    rest_download_file_aborted_by_read_error_test/1,
+    gui_download_tarball_aborted_by_read_error_test/1
 ]).
 
 % Exported for performance tests
@@ -72,7 +75,9 @@ groups() -> [
     ]},
     {sequential_tests, [], [
         sync_first_file_block_test,
-        bulk_download_dir_retry_teardown_test
+        bulk_download_dir_retry_teardown_test,
+        rest_download_file_aborted_by_read_error_test,
+        gui_download_tarball_aborted_by_read_error_test
     ]},
     {performance_tests, [], [
         gui_download_file_test,
@@ -96,6 +101,7 @@ all() -> ?ALL(?STANDARD_CASES, ?PERFORMANCE_CASES).
 -define(GUI_DOWNLOAD_CODE_EXPIRATION_SECONDS, 20).
 
 -define(ATTEMPTS, 30).
+-define(ABORT_REPORT_TIMEOUT_MS, timer:seconds(30)).
 
 -define(FILESIZE, 4 * ?DEFAULT_READ_BLOCK_SIZE).
 -define(RAND_CONTENT(), ?RAND_CONTENT(rand:uniform(3) * ?FILESIZE)).
@@ -1403,6 +1409,47 @@ bulk_download_dir_retry_teardown_test(_Config) ->
     check_tarball(MemRef, Bytes2, hd(DirObjects)).
 
 
+rest_download_file_aborted_by_read_error_test(_Config) ->
+    DownloadNode = oct_background:get_random_provider_node(krakow),
+    #object{guid = FileGuid} = file_tree_test_utils:create_and_sync_file_tree(
+        user3, space_krk_par, #file_spec{content = ?RAND_CONTENT(?FILESIZE)}, krakow
+    ),
+    {ok, FileObjectId} = file_id:guid_to_objectid(FileGuid),
+    HeadersWithAuth = [rest_test_utils:user_token_header(oct_background:get_user_access_token(user3))],
+    mock_read_error_past_first_block(FileGuid),
+
+    ?assertMatch({error, _}, rest_test_utils:request(
+        DownloadNode, <<"data/", FileObjectId/binary, "/content">>, get, HeadersWithAuth, []
+    )),
+    ?assertEqual(?ERR_POSIX(?EAGAIN), await_abort_stream_reason()).
+
+
+gui_download_tarball_aborted_by_read_error_test(_Config) ->
+    DownloadNode = oct_background:get_random_provider_node(krakow),
+    SessionId = oct_background:get_user_session_id(user3, krakow),
+    FileContent = ?RAND_CONTENT(?FILESIZE),
+    #object{guid = DirGuid, children = [#object{guid = FileGuid}]} =
+        file_tree_test_utils:create_and_sync_file_tree(user3, space_krk_par, #dir_spec{
+            children = [#file_spec{content = FileContent}]
+        }, krakow),
+    mock_read_error_past_first_block(FileGuid),
+    {ok, {_Code, Url}} = ?assertMatch({ok, {_, _}}, ?rpc(DownloadNode,
+        page_file_content_download:gen_file_download_url(SessionId, [DirGuid], true)
+    )),
+
+    assert_cut_short(
+        http_client:request(get, Url, #{}, <<>>, get_download_opts(DownloadNode)), FileContent
+    ),
+    {shutdown, {read_failed, ReadError}} = ?assertMatch(
+        {shutdown, {read_failed, _}}, await_abort_stream_reason()
+    ),
+    ?assertEqual(?ERR_POSIX(?EAGAIN), ReadError),
+
+    % the pool runs one traverse at a time, so a slot left taken would stall the next tarball
+    Pool = ?rpc(DownloadNode, bulk_download_traverse:get_pool_name()),
+    ?assertMatch({ok, [], _}, ?rpc(DownloadNode, traverse_task_list:list(Pool, ongoing)), ?ATTEMPTS).
+
+
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
@@ -1421,6 +1468,47 @@ build_download_file_setup_fun(MemRef, Spec) ->
             user3, SpaceId, utils:ensure_list(Spec), krakow
         ),
         api_test_memory:set(MemRef, file_tree_object, Object)
+    end.
+
+
+%% @private
+%% Reads of the file fail past its first block, so its download fails after the
+%% response started. The test process learns how the stream was aborted from a
+%% mock that reports before it passes the call through: abort_stream/2 never
+%% returns, and meck records a call only when it returns.
+-spec mock_read_error_past_first_block(file_id:file_guid()) -> ok.
+mock_read_error_past_first_block(FileGuid) ->
+    ProviderNodes = oct_background:get_all_providers_nodes(),
+    TestProcess = self(),
+    test_utils:mock_expect(ProviderNodes, lfm, check_size_and_read, fun(Handle, Offset, MaxSize) ->
+        case lfm_context:get_guid(Handle) =:= FileGuid andalso Offset > 0 of
+            true -> {error, ?EAGAIN};
+            false -> meck:passthrough([Handle, Offset, MaxSize])
+        end
+    end),
+    test_utils:mock_expect(ProviderNodes, http_download_utils, abort_stream, fun(Req, Reason) ->
+        TestProcess ! {abort_stream, Reason},
+        meck:passthrough([Req, Reason])
+    end).
+
+
+%% @private
+%% hackney may return a chunked body that a closed connection cut short as
+%% a whole one, so the download's failure shows in the content it lacks.
+-spec assert_cut_short(http_client:response(), binary()) -> ok.
+assert_cut_short({ok, ?HTTP_200_OK, _, Body}, FileContent) ->
+    ?assertEqual(nomatch, binary:match(Body, FileContent));
+assert_cut_short(Response, _FileContent) ->
+    ?assertMatch({error, _}, Response).
+
+
+%% @private
+-spec await_abort_stream_reason() -> term().
+await_abort_stream_reason() ->
+    receive
+        {abort_stream, Reason} -> Reason
+    after ?ABORT_REPORT_TIMEOUT_MS ->
+        no_abort_stream
     end.
 
 
@@ -1780,6 +1868,12 @@ init_per_testcase(bulk_download_dir_retry_teardown_test = Case, Config) ->
         ok = test_utils:mock_new(OpNode, bulk_download_traverse, [passthrough])
     end, ProviderNodes),
     init_per_testcase(?DEFAULT_CASE(Case), Config);
+init_per_testcase(Case, Config) when
+    Case =:= rest_download_file_aborted_by_read_error_test;
+    Case =:= gui_download_tarball_aborted_by_read_error_test
+->
+    ok = test_utils:mock_new(oct_background:get_all_providers_nodes(), [lfm, http_download_utils]),
+    init_per_testcase(?DEFAULT_CASE(Case), Config);
 init_per_testcase(_Case, Config) ->
     GroupProperties = proplists:get_value(tc_group_properties, Config, []),
     ct:timetrap(case proplists:get_value(name, GroupProperties) of
@@ -1795,6 +1889,12 @@ end_per_testcase(sync_first_file_block_test = Case, Config) ->
     end_per_testcase(?DEFAULT_CASE(Case), Config);
 end_per_testcase(bulk_download_dir_retry_teardown_test = Case, Config) ->
     ok = test_utils:mock_unload(oct_background:get_all_providers_nodes(), bulk_download_traverse),
+    end_per_testcase(?DEFAULT_CASE(Case), Config);
+end_per_testcase(Case, Config) when
+    Case =:= rest_download_file_aborted_by_read_error_test;
+    Case =:= gui_download_tarball_aborted_by_read_error_test
+->
+    ok = test_utils:mock_unload(oct_background:get_all_providers_nodes(), [lfm, http_download_utils]),
     end_per_testcase(?DEFAULT_CASE(Case), Config);
 end_per_testcase(_Case, _Config) ->
     ok.
