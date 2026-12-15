@@ -40,8 +40,22 @@
 %%--------------------------------------------------------------------
 
 translate_status_from_protobuf_test() ->
-    {Internal, Protobuf} = get_status(?OK, <<1, 2, 3>>),
-    ?assertEqual(Internal, clproto_translator:from_protobuf(Protobuf)).
+    Error = ?ERR_SPACE_NOT_SUPPORTED_BY(<<"spaceId">>, <<"providerId">>),
+    ErrorJson = json_utils:encode(errors:to_json(Error)),
+
+    ?assertEqual(#status{code = ?OK}, clproto_translator:from_protobuf(#'Status'{code = ?OK})),
+    ?assertEqual(
+        #status{code = ?EINVAL, error = Error},
+        clproto_translator:from_protobuf(#'Status'{code = ?EINVAL, description = ErrorJson})
+    ),
+    ?assertEqual(
+        #status{code = ?EIO},
+        clproto_translator:from_protobuf(#'Status'{code = ?EIO})
+    ),
+    ?assertEqual(
+        #status{code = ?EIO},
+        clproto_translator:from_protobuf(#'Status'{code = ?EIO, description = <<"not a JSON">>})
+    ).
 
 translate_file_block_from_protobuf_test() ->
     {Internal, Protobuf} = get_file_block(0, 0),
@@ -67,13 +81,12 @@ translate_write_event_from_protobuf_test() ->
 
 translate_client_handshake_request_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, [<<"18.01.01">>, <<"18.01.02">>]),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
     ?assertEqual(Internal, clproto_translator:from_protobuf(Protobuf)).
 
 translate_client_handshake_request_client_type_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    CompOpVersions = [<<"18.01.01">>, <<"18.01.02">>],
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, CompOpVersions),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
 
     lists:foreach(fun({ProtoType, ExpectedType}) ->
         ProtobufWithType = Protobuf#'ClientHandshakeRequest'{client_type = ProtoType},
@@ -88,8 +101,7 @@ translate_client_handshake_request_client_type_from_protobuf_test() ->
 
 translate_client_handshake_request_client_options_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    CompOpVersions = [<<"18.01.01">>, <<"18.01.02">>],
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, CompOpVersions),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
 
     Options = [
         #'ClientOption'{name = <<"host">>, value = <<"example.com">>},
@@ -109,8 +121,7 @@ translate_client_handshake_request_client_options_from_protobuf_test() ->
 
 translate_client_handshake_request_client_system_properties_from_protobuf_test() ->
     Token = <<"DUMMY-TOKEN">>,
-    CompOpVersions = [<<"18.01.01">>, <<"18.01.02">>],
-    {Internal, Protobuf} = get_client_handshake_request(Token, 1, CompOpVersions),
+    {Internal, Protobuf} = get_client_handshake_request(Token, 1),
 
     SystemProperties = [
         #'ClientSystemProperty'{name = <<"os.name">>, value = <<"Linux">>},
@@ -171,21 +182,30 @@ translate_proxyio_request_remote_write_from_protobuf_test() ->
                 [#'ByteSequence'{offset = 2, data = <<"data">>}]}}
         })).
 
-translate_get_protocol_version_from_protobuf_test() ->
-    {Internal, Protobuf} = get_get_protocol_version(),
-    ?assertEqual(Internal, clproto_translator:from_protobuf(Protobuf)).
-
 %%--------------------------------------------------------------------
 %% tests for translate_to_protobuf() function
 %%--------------------------------------------------------------------
 
 translate_status_to_protobuf_test() ->
-    ?assertEqual({status, #'Status'{code = ?OK, description = <<"It's fine">>}},
-        clproto_translator:to_protobuf(#status{code = ?OK, description = <<"It's fine">>})
+    Error = ?ERR_SPACE_NOT_SUPPORTED_BY(<<"spaceId">>, <<"providerId">>),
+
+    ?assertEqual({status, #'Status'{code = ?OK}},
+        clproto_translator:to_protobuf(#status{code = ?OK})
     ),
-    ?assertEqual({status, #'Status'{code = ?EIO}},
-        clproto_translator:to_protobuf(#status{code = ?EIO})
+    % the code of a status may differ from the errno of the error it carries
+    ?assertEqual(
+        {status, #'Status'{code = ?ENXIO, description = json_utils:encode(errors:to_json(Error))}},
+        clproto_translator:to_protobuf(#status{code = ?ENXIO, error = Error})
     ).
+
+translate_status_without_error_to_protobuf_test_() ->
+    lists:map(fun(Code) ->
+        {atom_to_list(Code), fun() ->
+            {status, #'Status'{code = Code, description = Description}} =
+                clproto_translator:to_protobuf(#status{code = Code}),
+            ?assertMatch(?ERR_POSIX(Code), errors:from_json(json_utils:decode(Description)))
+        end}
+    end, errors:posix_codes()).
 
 translate_events_to_protobuf_test() ->
     ?assertEqual({events, #'Events'{events = [#'Event'{}]}},
@@ -225,9 +245,9 @@ translate_handshake_response_to_protobuf_test() ->
         status = 'OK'
     })),
     ?assertEqual({handshake_response, #'HandshakeResponse'{
-        status = 'INVALID_MACAROON'
+        status = 'INVALID_TOKEN'
     }}, clproto_translator:to_protobuf(#handshake_response{
-        status = 'INVALID_MACAROON'
+        status = 'INVALID_TOKEN'
     })).
 
 translate_message_stream_to_protobuf_test() ->
@@ -274,48 +294,25 @@ translate_pong_to_protobuf_test() ->
         clproto_translator:to_protobuf(#pong{data = some_atom})
     ).
 
-translate_protocol_version_to_protobuf_test() ->
-    ?assertEqual({protocol_version, #'ProtocolVersion'{
-        major = 3.0,
-        minor = 1.1
-    }}, clproto_translator:to_protobuf(#protocol_version{
-        major = 3.0,
-        minor = 1.1
-    })),
-    ?assertEqual({protocol_version, #'ProtocolVersion'{
-        major = 4,
-        minor = 2
-    }}, clproto_translator:to_protobuf(#protocol_version{
-        major = 4,
-        minor = 2
-    })),
-    ?assertEqual({protocol_version, #'ProtocolVersion'{
-        major = 3.4,
-        minor = none
-    }}, clproto_translator:to_protobuf(#protocol_version{
-        major = 3.4,
-        minor = none
-    })).
-
 translate_proxyio_response_remote_data_to_protobuf_test() ->
     ?assertEqual(
         {proxyio_response, #'ProxyIOResponse'{
-            status = #'Status'{code = ?OK, description = <<"It's fine">>},
+            status = #'Status'{code = ?OK},
             proxyio_response = {remote_data, #'RemoteData'{data = <<"data">>}}
         }},
         clproto_translator:to_protobuf(#proxyio_response{
-            status = #status{code = ?OK, description = <<"It's fine">>},
+            status = #status{code = ?OK},
             proxyio_response = #remote_data{data = <<"data">>}
         })).
 
 translate_proxyio_response_remote_write_result_to_protobuf_test() ->
     ?assertEqual(
         {proxyio_response, #'ProxyIOResponse'{
-            status = #'Status'{code = ?OK, description = <<"It's fine">>},
+            status = #'Status'{code = ?OK},
             proxyio_response = {remote_write_result, #'RemoteWriteResult'{wrote = 42}}
         }},
         clproto_translator:to_protobuf(#proxyio_response{
-            status = #status{code = ?OK, description = <<"It's fine">>},
+            status = #status{code = ?OK},
             proxyio_response = #remote_write_result{wrote = 42}
         })).
 
@@ -327,10 +324,6 @@ translate_undefined_to_protobuf_test() ->
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
-
-get_status(Code, Description) ->
-    {#status{code = Code, description = Description},
-        #'Status'{code = Code, description = Description}}.
 
 get_file_block(0, 0) ->
     {#file_block{}, #'FileBlock'{}};
@@ -371,15 +364,15 @@ get_write_event(FileGuid, Size, FileSize, Num, MaxS) ->
 get_token_auth(Val) ->
     {
         #client_tokens{access_token = Val},
-        #'Macaroon'{macaroon = Val}
+        #'AccessToken'{access_token = Val}
     }.
 
-get_client_handshake_request(Token, Nonce, CompOpVersions) ->
+get_client_handshake_request(Token, Nonce) ->
     {Internal, Protobuf} = get_token_auth(Token),
     {
-        #client_handshake_request{client_tokens = Internal, nonce = Nonce, compatible_oneprovider_versions = CompOpVersions,
+        #client_handshake_request{client_tokens = Internal, nonce = Nonce,
             session_mode = normal, client_options = [], client_system_properties = []},
-        #'ClientHandshakeRequest'{macaroon = Protobuf, session_id = Nonce, compatible_oneprovider_versions = CompOpVersions, session_mode = 'NORMAL'}
+        #'ClientHandshakeRequest'{access_token = Protobuf, session_id = Nonce, session_mode = 'NORMAL'}
     }.
 
 get_provider_handshake_request(ProviderId, Token) ->
@@ -399,8 +392,5 @@ get_end_of_message_stream() ->
 
 get_ping(Data) ->
     {#ping{data = Data}, #'Ping'{data = Data}}.
-
-get_get_protocol_version() ->
-    {#get_protocol_version{}, #'GetProtocolVersion'{}}.
 
 -endif.

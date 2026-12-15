@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Katarzyna Such
-%%% @copyright (C) 2023 ACK CYFRONET AGH
+%%% @copyright (C) 2023 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -184,14 +184,14 @@ acl_read_file_test(Config) ->
         ?CDMI_WORKERS(Config), FilePath, put, RequestHeaders, MetadataAclWrite
     ),
     {ok, Code1, _, Response1} = ?assertMatch(
-        {ok, ?HTTP_400_BAD_REQUEST, _, _},
+        {ok, ?HTTP_403_FORBIDDEN, _, _},
         cdmi_test_utils:do_request(?CDMI_WORKERS(Config), FilePath, get, RequestHeaders, []),
         ?CDMI_ATTEMPTS
     ),
     ?assertMatch(EaccesError, {Code1, json_utils:decode(Response1)}),
 
     {ok, Code2, _, Response2} = ?assertMatch(
-        {ok, ?HTTP_400_BAD_REQUEST, _, _},
+        {ok, ?HTTP_403_FORBIDDEN, _, _},
         cdmi_test_utils:do_request(?CDMI_WORKERS(Config), FilePath, get, [cdmi_test_utils:user_2_token_header()], []),
         ?CDMI_ATTEMPTS
     ),
@@ -253,7 +253,7 @@ acl_write_file_test(Config) ->
 
     RequestBody6 = json_utils:encode(#{<<"value">> => <<"new_data3">>}),
     {ok, Code3, _, Response3} = ?assertMatch(
-        {ok, ?HTTP_400_BAD_REQUEST, _, _},
+        {ok, ?HTTP_403_FORBIDDEN, _, _},
         cdmi_test_utils:do_request(WorkerP1, FilePath, put, RequestHeaders, RequestBody6),
         ?CDMI_ATTEMPTS
     ),
@@ -293,7 +293,7 @@ acl_delete_file_test(Config) ->
     ),
 
     % fail to delete file because of eacces error
-    {ok, ?HTTP_400_BAD_REQUEST, _, _} = cdmi_test_utils:do_request(
+    {ok, ?HTTP_403_FORBIDDEN, _, _} = cdmi_test_utils:do_request(
         WorkerP1, FilePath, delete, [cdmi_test_utils:user_2_token_header()], []
     ),
 
@@ -405,7 +405,7 @@ acl_read_write_dir_test(Config) ->
         WorkerP1, Dirname, put, RequestHeaders2, DirMetadataAclWrite
     ),
     {ok, Code5, _, Response5} = ?assertMatch(
-        {ok, ?HTTP_400_BAD_REQUEST, _, _},
+        {ok, ?HTTP_403_FORBIDDEN, _, _},
         cdmi_test_utils:do_request(WorkerP2, Dirname, get, RequestHeaders2, []),
         ?CDMI_ATTEMPTS
     ),

@@ -177,6 +177,52 @@ storage_config_upgrade_test_() ->
     ]).
 
 
+file_location_upgrade_test_() ->
+    Blocks = [],
+    VersionVector = #{},
+    RecentChanges = {[], []},
+    LastRename = {{<<"/space_id/target">>, <<"space_id">>}, 1},
+
+    upgrade_steps_tests(file_location, [
+        {1, "dropped handle_id",
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, <<"handle">>, <<"space_id">>, RecentChanges, LastRename},
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename}
+        },
+        {2, "added storage_file_created",
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename},
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, true}
+        },
+        {3, "added last_replication_timestamp",
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, false},
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, false, undefined}
+        },
+        {4, "added rename_src_file_id",
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, true, 7},
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, undefined, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, true, 7}
+        },
+        {5, "added synced_gid",
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, <<"/src">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, true, 7},
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, <<"/src">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, true, 7, undefined}
+        },
+        {6, "added main_hardlink_uuid set to the file itself, renamed and reordered fields",
+            {file_location, <<"uuid">>, <<"provider">>, <<"storage">>, <<"/file">>, <<"/src">>, Blocks,
+                VersionVector, 10, <<"space_id">>, RecentChanges, LastRename, true, 7, 1000},
+            {file_location, <<"uuid">>, <<"provider">>, <<"space_id">>, <<"storage">>, <<"/file">>, Blocks,
+                VersionVector, 10, RecentChanges, <<"/src">>, LastRename, true, 7, 1000, <<"uuid">>}
+        }
+    ]).
+
+
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================

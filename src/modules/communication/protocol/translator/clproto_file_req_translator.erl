@@ -50,29 +50,6 @@ from_protobuf(#'GetChildAttr'{
         name = Name,
         attributes = ?ONECLIENT_FILE_ATTRS ++ attrs_flags_to_attrs_list(IRS, ILC) ++ xattrs_to_attrs_list(Xattrs)
     };
-from_protobuf(#'GetFileChildren'{
-    offset = Offset,
-    size = Size,
-    index_token = Token,
-    index_startid = StartId
-}) ->
-    BaseListingOpts = case Token of
-        undefined ->
-            #{
-                offset => Offset,
-                index => StartId,
-                tune_for_large_continuous_listing => true
-            };
-        _ ->
-            #{
-                pagination_token => file_listing:decode_pagination_token(Token)
-            }
-    end,
-    #get_file_children{
-        listing_options = maps_utils:remove_undefined(BaseListingOpts#{
-            limit => Size
-        })
-    };
 from_protobuf(#'GetFileChildrenAttrs'{
     offset = Offset,
     size = Size,
@@ -176,8 +153,6 @@ from_protobuf(#'ListXattr'{
         inherited = Inherited,
         show_internal = ShowInternal
     };
-from_protobuf(#'StorageFileCreated'{}) ->
-    #storage_file_created{};
 from_protobuf(#'MakeFile'{
     name = Name,
     mode = Mode
@@ -204,10 +179,6 @@ from_protobuf(#'MakeSymlink'{
     };
 from_protobuf(#'OpenFile'{flag = Flag}) ->
     #open_file{flag = open_flag_translate_from_protobuf(Flag)};
-from_protobuf(#'OpenFileWithExtendedInfo'{flag = Flag}) ->
-    #open_file_with_extended_info{
-        flag = open_flag_translate_from_protobuf(Flag)
-    };
 from_protobuf(#'GetFileLocation'{}) ->
     #get_file_location{};
 from_protobuf(#'ReadSymlink'{}) ->

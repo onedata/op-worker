@@ -35,6 +35,7 @@
 
 -export([
     rename_file_test/1,
+    rename_multiple_to_same_file/1,
     rename_dbsync_test/1,
     move_file_test/1,
     move_file_interspace_test/1,
@@ -58,6 +59,7 @@ all() ->
     ?ALL([
         rename_dbsync_test,
         rename_file_test,
+        rename_multiple_to_same_file,
         move_file_test,
         move_file_interspace_test,
         % TODO VFS-12134 what about rename between supported and not space?
@@ -130,6 +132,28 @@ rename_file_test(Config) ->
         <<"renamed_file3">>
     ]),
     ?assertEqual(ExpectedLs, ActualLs).
+
+rename_multiple_to_same_file(Config) ->
+    [W | _] = sorted_workers(Config),
+    TestDir = ?config(test_dir, Config),
+    SessId = ?config({session_id, {<<"user1">>, ?GET_DOMAIN(W)}}, Config),
+
+    {ok, _} = lfm_proxy:mkdir(W, SessId, filename(1, TestDir, "")),
+    SourceDir = filename(1, TestDir, "/source"),
+    {ok, SourceGuid} = lfm_proxy:mkdir(W, SessId, SourceDir),
+    {ok, TargetGuid} = lfm_proxy:mkdir(W, SessId, filename(1, TestDir, "/target")),
+    FileGuids = lists:map(fun(_) ->
+        {ok, Guid} = lfm_proxy:create(W, SessId, filename:join(SourceDir, str_utils:rand_hex(20))),
+        Guid
+    end, lists:seq(1, 100)),
+
+    TargetPath = filename(1, TestDir, "/target/shared"),
+    Results = lists_utils:pmap(fun(Guid) ->
+        lfm_proxy:mv(W, SessId, ?FILE_REF(Guid), TargetPath)
+    end, FileGuids),
+    lists:foreach(fun(Result) -> ?assertMatch({ok, _}, Result) end, Results),
+    ?assertEqual({ok, []}, lfm_proxy:get_children(W, SessId, ?FILE_REF(SourceGuid), 0, 100)),
+    ?assertMatch({ok, [{_, <<"shared">>}]}, lfm_proxy:get_children(W, SessId, ?FILE_REF(TargetGuid), 0, 100)).
 
 rename_dbsync_test(Config) ->
     [W1, W2] = sorted_workers(Config),

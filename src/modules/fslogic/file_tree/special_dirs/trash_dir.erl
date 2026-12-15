@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Jakub Kudzia
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -71,7 +71,6 @@
     #resolve_guid{},
 
     #get_file_attr{},
-    #get_file_children{},
     #get_child_attr{},
     #get_file_children_attrs{},
     #get_recursive_file_list{},

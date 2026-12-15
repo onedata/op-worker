@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -28,7 +28,6 @@
 
 %% definition of a events container
 -record(flush_events, {
-    provider_id :: oneprovider:id(),
     subscription_id :: subscription:id(),
     context :: binary(),
     notify :: undefined | fun((term()) -> ok)

@@ -80,20 +80,4 @@ route_message(#client_message{message_body = #subscription_cancellation{} = SubC
         false ->
             event:unsubscribe(SubCan, SessionID),
             ok
-    end;
-route_message(#client_message{
-    session_id = OriginSessId,
-    % TODO VFS-5326
-    message_id = MsgId,
-    message_body = FlushMsg = #flush_events{}
-}, SessionID) ->
-    event:flush(FlushMsg#flush_events{notify =
-    fun(Result) ->
-        % Spawn because send can wait and block event_stream
-        % Probably not needed after migration to asynchronous connections
-        spawn(fun() ->
-            communicator:send_to_oneclient(OriginSessId, Result#server_message{message_id = MsgId})
-        end)
-    end
-    }, SessionID),
-    ok.
+    end.

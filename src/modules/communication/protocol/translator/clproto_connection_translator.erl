@@ -35,20 +35,18 @@
 
 % HANDSHAKE
 from_protobuf(#'ClientHandshakeRequest'{
-    macaroon = Macaroon,
+    access_token = AccessToken,
     session_id = Nonce,
     version = Version,
-    compatible_oneprovider_versions = CompOpVersions,
     session_mode = SessionMode,
     client_type = ClientType,
     client_options = ClientOptions,
     client_system_properties = ClientSystemProperties
 }) ->
     #client_handshake_request{
-        client_tokens = from_protobuf(Macaroon),
+        client_tokens = from_protobuf(AccessToken),
         nonce = Nonce,
         version = Version,
-        compatible_oneprovider_versions = CompOpVersions,
         session_mode = session_mode_from_protobuf(SessionMode),
         client_type = client_type_from_protobuf(ClientType),
         client_options = client_options_from_protobuf(ClientOptions),
@@ -62,8 +60,8 @@ from_protobuf(#'ProviderHandshakeRequest'{
         provider_id = ProviderId,
         token = Token
     };
-from_protobuf(#'Macaroon'{
-    macaroon = AccessToken
+from_protobuf(#'AccessToken'{
+    access_token = AccessToken
 }) ->
     #client_tokens{access_token = AccessToken};
 from_protobuf(#'HandshakeResponse'{status = Status}) ->
@@ -81,16 +79,6 @@ from_protobuf(#'ProcessingStatus'{code = Code}) ->
 %% DIAGNOSTIC
 from_protobuf(#'Ping'{data = Data}) ->
     #ping{data = Data};
-from_protobuf(#'GetProtocolVersion'{}) ->
-    #get_protocol_version{};
-from_protobuf(#'ProtocolVersion'{
-    major = Major,
-    minor = Minor
-}) ->
-    #protocol_version{
-        major = Major,
-        minor = Minor
-    };
 from_protobuf(#'GetConfiguration'{}) ->
     #get_configuration{};
 
@@ -136,9 +124,9 @@ from_protobuf(#'CloseSession'{}) ->
 from_protobuf(undefined) -> undefined.
 
 
--spec session_mode_from_protobuf(undefined | 'NORMAL' | 'OPEN_HANDLE') ->
+-spec session_mode_from_protobuf(undefined | 'NORMAL' | 'PUBLIC_DATA') ->
     session:mode().
-session_mode_from_protobuf('OPEN_HANDLE') -> public_data;   % TODO VFS-12625 rework to PUBLIC_DATA
+session_mode_from_protobuf('PUBLIC_DATA') -> public_data;
 session_mode_from_protobuf(_)             -> normal.
 
 -spec client_type_from_protobuf(undefined | 'ONECLIENT_TYPE' | 'ONEDATAFS_TYPE' | 'ONES3_TYPE') ->
@@ -190,14 +178,6 @@ to_protobuf(#processing_status{code = Code}) ->
 %% DIAGNOSTIC
 to_protobuf(#pong{data = Data}) ->
     {pong, #'Pong'{data = Data}};
-to_protobuf(#protocol_version{
-    major = Major,
-    minor = Minor
-}) ->
-    {protocol_version, #'ProtocolVersion'{
-        major = Major,
-        minor = Minor
-    }};
 to_protobuf(#configuration{
     root_guid = RootGuid,
     subscriptions = Subs,
@@ -257,11 +237,11 @@ to_protobuf(undefined) -> undefined.
 
 -spec handshake_error_to_protobuf(Type :: binary()) -> Type :: atom().
 handshake_error_to_protobuf(<<"token_expired">>) ->
-    'MACAROON_EXPIRED';
+    'TOKEN_EXPIRED';
 handshake_error_to_protobuf(<<"token_not_found">>) ->
-    'MACAROON_NOT_FOUND';
+    'TOKEN_NOT_FOUND';
 handshake_error_to_protobuf(<<"invalid_token">>) ->
-    'INVALID_MACAROON';
+    'INVALID_TOKEN';
 handshake_error_to_protobuf(<<"invalid_method">>) ->
     'INVALID_METHOD';
 handshake_error_to_protobuf(<<"root_resource_not_found">>) ->

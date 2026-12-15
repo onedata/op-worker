@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Rafal Slota
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -102,6 +102,10 @@
 -define(DEFAULT_DIR_PERMS, 8#775).
 -define(DEFAULT_SHARE_CONTAINER_PERMS, 8#555).
 -define(DEFAULT_DIR_MODE, ?DEFAULT_DIR_PERMS bor 8#40000).
+
+%% The highest permissions that a request may give a file: rwx for its
+%% owner, group and others, and the sticky bit
+-define(MAX_POSIX_PERMS, 8#1777).
 
 %% Mode of deleted opened files directory
 -define(DELETED_OPENED_FILES_DIR_MODE, 8#700).

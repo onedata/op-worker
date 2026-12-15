@@ -654,17 +654,17 @@
 -record(file_location, {
     uuid :: file_meta:uuid(),
     provider_id :: undefined | oneprovider:id(),
+    space_id :: undefined | od_space:id(),
     storage_id :: undefined | storage:id(),
-    file_id :: undefined | helpers:file_id(),
-    rename_src_file_id :: undefined | helpers:file_id(),
+    storage_file_id :: undefined | helpers:file_id(),
     blocks = [] :: fslogic_location_cache:stored_blocks(),
     version_vector = #{} :: version_vector:version_vector(),
     size = 0 :: non_neg_integer() | undefined,
-    space_id :: undefined | od_space:id(),
     recent_changes = {[], []} :: {
         OldChanges :: [replica_changes:change()],
         NewChanges :: [replica_changes:change()]
     },
+    rename_src_storage_file_id :: undefined | helpers:file_id(),
     last_rename :: undefined | replica_changes:last_rename(),
     storage_file_created = false :: boolean(),
     last_replication_timestamp :: undefined | time:seconds(),
@@ -672,7 +672,12 @@
     % It is used to override display gid, only in
     % the syncing provider, with the gid that file
     % belongs to on synced storage.
-    synced_gid :: undefined | luma:gid()
+    synced_gid :: undefined | luma:gid(),
+    % hardlink selected for:
+    %   * counting towards virtual/physical size (only one hardlink of a file is counted there,
+    %     all other hardlinks contribute towards logical size, for more details see `dir_size_stats`);
+    %   * representing file on POSIX-compatible storage (@TODO VFS-12134 not yet implemented)
+    main_hardlink_uuid :: file_meta:uuid()
 }).
 
 %% Model for storing file's blocks

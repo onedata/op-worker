@@ -235,7 +235,7 @@ make_request(Node, RestSubpath, Method, Headers, Body) ->
                     % but it should never be any successful response
                     ?assert(RespCode >= 300),
                     case {RespCode, try_to_decode(RespBody)} of
-                        {?HTTP_400_BAD_REQUEST, #{<<"error">> :=  #{
+                        {?HTTP_404_NOT_FOUND, #{<<"error">> :=  #{
                             <<"id">> := <<"spaceNotSupportedBy">>
                         }}}->
                             space_not_supported;

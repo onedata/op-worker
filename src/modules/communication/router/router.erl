@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -18,7 +18,6 @@
 -include("proto/oneclient/diagnostic_messages.hrl").
 -include("proto/oneclient/proxyio_messages.hrl").
 -include("proto/oneprovider/dbsync_messages.hrl").
--include("proto/oneprovider/dbsync_messages2.hrl").
 -include("proto/oneprovider/provider_rpc_messages.hrl").
 -include("proto/oneprovider/provider_messages.hrl").
 -include("proto/oneprovider/remote_driver_messages.hrl").
@@ -169,7 +168,7 @@ route_and_ignore_answer(ClientMsg = #client_message{
     Req = {dbsync_message, get_session_id(ClientMsg), Msg},
     ok = worker_proxy:cast(dbsync_worker, Req);
 % Message that updates the auth_manager:token_credentials() in given session
-% (originates from #'Macaroon' client message).
+% (originates from #'AccessToken' client message).
 route_and_ignore_answer(#client_message{
     message_body = #client_tokens{
         access_token = AccessToken,
@@ -208,15 +207,6 @@ answer_or_delegate(#client_message{
     }};
 
 answer_or_delegate(#client_message{
-    message_id = MsgId,
-    message_body = #get_protocol_version{}
-}, _) ->
-    {ok, #server_message{
-        message_id = MsgId,
-        message_body = #protocol_version{}
-    }};
-
-answer_or_delegate(#client_message{
     message_id = #message_id{issuer = ProviderId} = MsgId,
     message_body = #generate_rtransfer_conn_secret{secret = PeerSecret}
 }, _) ->
@@ -229,39 +219,12 @@ answer_or_delegate(#client_message{
 
 answer_or_delegate(#client_message{
     message_id = MsgId,
-    message_body = #get_rtransfer_nodes_ips{}
-}, _) ->
-    IpsAndPorts = lists:map(fun(Node) ->
-        {{_,_,_,_} = IP, Port} = rpc:call(
-            Node, rtransfer_config, get_local_ip_and_port, []
-        ),
-        #ip_and_port{ip = IP, port = Port}
-    end, consistent_hashing:get_all_nodes()),
-
-    {ok, #server_message{
-        message_id = MsgId,
-        message_body = #rtransfer_nodes_ips{nodes = IpsAndPorts}
-    }};
-
-answer_or_delegate(#client_message{
-    message_id = MsgId,
     message_body = #provider_rpc_call{} = ProviderRpcCall
 }, _) ->
     {ok, #server_message{
         message_id = MsgId,
         message_body = provider_rpc_worker:exec(ProviderRpcCall)
     }};
-
-answer_or_delegate(Msg = #client_message{
-    message_body = FuseRequest = #fuse_request{
-        fuse_request = #file_request{
-            file_request = #storage_file_created{}
-        }}
-}, _) ->
-    % TODO VFS-5331
-    ok = worker_proxy:cast(fslogic_worker,
-        {fuse_request, get_session_id(Msg), FuseRequest}
-    );
 
 answer_or_delegate(Msg = #client_message{
     message_id = MsgId,
@@ -302,13 +265,6 @@ answer_or_delegate(Msg = #client_message{
     Node = read_write_req:get_proxyio_node(file_id:guid_to_uuid(FileGuid)),
     Req = {proxyio_request, get_session_id(Msg), ProxyIORequest},
     delegate_request({fslogic_worker, Node}, Req, Id, RIB);
-
-answer_or_delegate(Msg = #client_message{
-    message_id = MsgId,
-    message_body = #dbsync_request{} = DBSyncRequest
-}, RIB) ->
-    Req = {dbsync_request, get_session_id(Msg), DBSyncRequest},
-    delegate_request(dbsync_worker, Req, MsgId, RIB);
 
 answer_or_delegate(Msg, _) ->
     event_router:route_message(Msg).

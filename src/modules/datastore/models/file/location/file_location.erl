@@ -198,12 +198,11 @@ delete_and_update_quota(Key) ->
     end,
     datastore_model:delete(?CTX, Key).
 
-
 %% @private
 -spec report_size_changed(ReportType :: on_storage | virtual, record(), integer()) -> ok.
-report_size_changed(on_storage, #file_location{uuid = FileUuid, space_id = SpaceId, storage_id = StorageId}, SizeChange) ->
+report_size_changed(on_storage, #file_location{main_hardlink_uuid = FileUuid, space_id = SpaceId, storage_id = StorageId}, SizeChange) ->
     dir_size_stats:report_physical_size_changed(file_id:pack_guid(FileUuid, SpaceId), StorageId, SizeChange);
-report_size_changed(virtual, #file_location{uuid = FileUuid, space_id = SpaceId}, SizeChange) ->
+report_size_changed(virtual, #file_location{main_hardlink_uuid = FileUuid, space_id = SpaceId}, SizeChange) ->
     dir_size_stats:report_virtual_size_changed(file_id:pack_guid(FileUuid, SpaceId), SizeChange).
 
 
@@ -310,7 +309,7 @@ get_record_version() ->
     %%% !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
     %%% WARNING: this is a synced model and MUST NOT be changed outside of a new major release!!!
     %%% !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-    6.
+    7.
 
 %%--------------------------------------------------------------------
 %% @doc
@@ -395,9 +394,6 @@ get_record_struct(5) ->
         {last_replication_timestamp, integer}
     ]};
 get_record_struct(6) ->
-    %%% !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-    %%% WARNING: this is a synced model and MUST NOT be changed outside of a new major release!!!
-    %%% !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
     {record, [
         {uuid, string},
         {provider_id, string},
@@ -414,6 +410,31 @@ get_record_struct(6) ->
         {last_replication_timestamp, integer},
         % added field synced_gid
         {synced_gid, integer}
+    ]};
+get_record_struct(7) ->
+    %%% !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+    %%% WARNING: this is a synced model and MUST NOT be changed outside of a new major release!!!
+    %%% !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+    {record, [
+        {uuid, string},
+        {provider_id, string},
+        % moved field space_id
+        {space_id, string},
+        {storage_id, string},
+        % renamed field file_id
+        {storage_file_id, string},
+        {blocks, [term]},
+        {version_vector, #{term => integer}},
+        {size, integer},
+        {recent_changes, {[term], [term]}},
+        % renamed and moved field rename_src_file_id
+        {rename_src_storage_file_id, string},
+        {last_rename, {{string, string}, integer}},
+        {storage_file_created, boolean},
+        {last_replication_timestamp, integer},
+        {synced_gid, integer},
+        % new field main_hardlink_uuid
+        {main_hardlink_uuid, binary}
     ]}.
 
 %%--------------------------------------------------------------------
@@ -452,4 +473,23 @@ upgrade_record(5, {?MODULE, Uuid, ProviderId, StorageId, FileId, RenameSrcFileId
     {6, {?MODULE,
         Uuid, ProviderId, StorageId, FileId, RenameSrcFileId, Blocks, VersionVector, Size,
         SpaceId, RecentChanges, LastRename, StorageFileCreated, LastReplicationTimestamp, undefined
+    }};
+upgrade_record(6, {?MODULE, Uuid, ProviderId, StorageId, StorageFileId, RenameSrcStorageFileId, Blocks, VersionVector,
+    Size, SpaceId, RecentChanges, LastRename, StorageFileCreated, LastReplicationTimestamp, SyncedGid}) ->
+    {7, #file_location{
+        uuid = Uuid,
+        provider_id = ProviderId,
+        space_id = SpaceId,
+        storage_id = StorageId,
+        storage_file_id = StorageFileId,
+        blocks = Blocks,
+        version_vector = VersionVector,
+        size = Size,
+        recent_changes = RecentChanges,
+        rename_src_storage_file_id = RenameSrcStorageFileId,
+        last_rename = LastRename,
+        storage_file_created = StorageFileCreated,
+        last_replication_timestamp = LastReplicationTimestamp,
+        synced_gid = SyncedGid,
+        main_hardlink_uuid = Uuid
     }}.

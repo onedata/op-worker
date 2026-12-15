@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -20,7 +20,7 @@
 -include_lib("cluster_worker/include/exometer_utils.hrl").
 
 %% API
--export([emit/1, emit/2, emit_to_filtered_subscribers/3, flush/2, flush/5, subscribe/2, unsubscribe/2]).
+-export([emit/1, emit/2, emit_to_filtered_subscribers/3, flush/2, flush/4, subscribe/2, unsubscribe/2]).
 -export([get_event_managers/1]).
 
 -export([init_counters/0, init_report/0]).
@@ -132,13 +132,11 @@ flush(#flush_events{} = Req, MgrRef) ->
 %% IMPORTANT! Event handler is responsible for notifying the awaiting process.
 %% @end
 %%--------------------------------------------------------------------
--spec flush(ProviderId :: oneprovider:id(), Context :: term(),
-    SubId :: subscription:id(), Notify :: pid(), MgrRef :: manager_ref()) ->
-    RecvRef :: reference().
-flush(ProviderId, Context, SubId, Notify, MgrRef) ->
+-spec flush(Context :: term(), SubId :: subscription:id(), Notify :: pid(),
+    MgrRef :: manager_ref()) -> RecvRef :: reference().
+flush(Context, SubId, Notify, MgrRef) ->
     RecvRef = make_ref(),
     flush(#flush_events{
-        provider_id = ProviderId,
         context = Context,
         subscription_id = SubId,
         notify = fun

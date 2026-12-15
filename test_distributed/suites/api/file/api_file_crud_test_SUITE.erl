@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -146,9 +146,9 @@ create_file_test_base(CreationType, MemRef) ->
                     <<"mode">> => [?DEFAULT_DIR_MODE, ?DEFAULT_FILE_MODE]
                 },
                 bad_values = [
-                    {<<"mode">>, <<"some_binary">>, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-                    {<<"mode">>, -1, ?ERR_BAD_VALUE_NOT_IN_RANGE(<<"mode">>, 0, 8#1777)},
-                    {<<"mode">>, <<"2000">>, ?ERR_BAD_VALUE_NOT_IN_RANGE(<<"mode">>, 0, 8#1777)}
+                    {<<"mode">>, <<"some_binary">>, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+                    {<<"mode">>, -1, ?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(<<"mode">>, <<"0">>, <<"1777">>)},
+                    {<<"mode">>, <<"2000">>, ?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(<<"mode">>, <<"0">>, <<"1777">>)}
                     
                 ]
             }
@@ -606,12 +606,12 @@ update_file_instance_test_data_spec() ->
             <<"0000">>, <<"0111">>, <<"0544">>, <<"0707">>
         ]},
         bad_values = [
-            {<<"posixPermissions">>, true, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"integer">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"0888">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"888">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, true, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"integer">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"0888">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"888">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
             {<<"posixPermissions">>, <<"77777">>,
-                ?ERR_BAD_VALUE_NOT_IN_RANGE(<<"posixPermissions">>, 0, 8#777)}
+                ?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(<<"posixPermissions">>, <<"0">>, <<"777">>)}
         ]
     }.
 

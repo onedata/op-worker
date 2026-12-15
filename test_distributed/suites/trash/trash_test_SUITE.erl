@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Jakub Kudzia
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -406,7 +406,7 @@ move_to_trash_should_work(_Config) ->
 
     % file registration should fail because there is a deletion marker added for the file
     % which prevents file to be imported
-    ?assertMatch({ok, ?HTTP_400_BAD_REQUEST, _, _}, register_file(P1Node, user1, #{
+    ?assertMatch({ok, ?HTTP_409_CONFLICT, _, _}, register_file(P1Node, user1, #{
         <<"spaceId">> => ?SPACE_ID1,
         <<"destinationPath">> => DirName,
         <<"storageFileId">> => StorageFileId,

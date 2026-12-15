@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2019 ACK CYFRONET AGH
+%%% @copyright (C) 2019-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -45,7 +45,6 @@
     python_client_test/1,
     multi_connection_test/1,
 
-    protobuf_message_test/1,
     sequential_ping_pong_test/1,
     multi_ping_pong_test/1,
 
@@ -53,7 +52,6 @@
     bandwidth_test2/1,
 
     rtransfer_connection_secret_test/1,
-    rtransfer_nodes_ips_test/1,
 
     sending_server_msg_via_incoming_connection_should_succeed/1,
     sending_client_msg_via_incoming_connection_should_fail/1,
@@ -78,7 +76,6 @@
     python_client_test,
     multi_connection_test,
 
-    protobuf_message_test,
     sequential_ping_pong_test,
     multi_ping_pong_test,
 
@@ -86,7 +83,6 @@
     bandwidth_test2,
 
     rtransfer_connection_secret_test,
-    rtransfer_nodes_ips_test,
 
     sending_server_msg_via_incoming_connection_should_succeed,
     sending_client_msg_via_incoming_connection_should_fail,
@@ -127,8 +123,8 @@ provider_connection_test(Config) ->
         ?assertMatch(ExpStatus, handshake_as_provider(Worker1, ProviderId, Token))
     end, [
         {?INCORRECT_PROVIDER_ID, ?CORRECT_TOKEN, 'INVALID_PROVIDER'},
-        {?INCORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_MACAROON'},
-        {?CORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_MACAROON'},
+        {?INCORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_TOKEN'},
+        {?CORRECT_PROVIDER_ID, ?INCORRECT_TOKEN, 'INVALID_TOKEN'},
         {?CORRECT_PROVIDER_ID, ?CORRECT_TOKEN, 'OK'}
     ]).
 
@@ -144,15 +140,15 @@ client_connection_test(Config) ->
     UserId = <<"user">>,
     SerializedToken = initializer:create_access_token(UserId),
 
-    ValidMacaroon = #'Macaroon'{macaroon = SerializedToken},
-    InvalidMacaroon = #'Macaroon'{macaroon = <<"invalid">>},
+    ValidAccessToken = #'AccessToken'{access_token = SerializedToken},
+    InvalidAccessToken = #'AccessToken'{access_token = <<"invalid">>},
 
     lists:foreach(fun({M, Version, ExpStatus}) ->
         ?assertMatch(ExpStatus, handshake_as_client(Worker1, M, Version))
     end, [
-        {ValidMacaroon, <<"16.07-rc2">>, 'INCOMPATIBLE_VERSION'},
-        {ValidMacaroon, binary_to_list(CompatibleVersion), 'OK'},
-        {InvalidMacaroon, binary_to_list(CompatibleVersion), 'INVALID_MACAROON'}
+        {ValidAccessToken, <<"16.07-rc2">>, 'INCOMPATIBLE_VERSION'},
+        {ValidAccessToken, binary_to_list(CompatibleVersion), 'OK'},
+        {InvalidAccessToken, binary_to_list(CompatibleVersion), 'INVALID_TOKEN'}
     ]).
 
 
@@ -193,7 +189,7 @@ python_client_test_base(Config) ->
     HandshakeMessage = #'ClientMessage'{message_body = {client_handshake_request,
         #'ClientHandshakeRequest'{
             session_id = <<"session_id">>,
-            macaroon = #'Macaroon'{macaroon = SerializedToken},
+            access_token = #'AccessToken'{access_token = SerializedToken},
             version = Version,
             session_mode = 'NORMAL'
         }
@@ -270,16 +266,6 @@ multi_connection_test_base(Config) ->
         ?assert(is_binary(SessId))
     end, Connections),
     lists:foreach(fun({ok, {Sock, _}}) -> ssl:close(Sock) end, Connections).
-
-
-protobuf_message_test(Config) ->
-    % given
-    [Worker1 | _] = ?config(op_worker_nodes, Config),
-    {ok, {Sock, _}} = fuse_test_utils:connect_via_token(Worker1),
-    {Major, Minor} = fuse_test_utils:get_protocol_version(Sock),
-    ?assert(is_integer(Major)),
-    ?assert(is_integer(Minor)),
-    ok = ssl:close(Sock).
 
 
 sequential_ping_pong_test(Config) ->
@@ -522,46 +508,15 @@ rtransfer_connection_secret_test(Config) ->
     ok = ssl:close(Sock).
 
 
-rtransfer_nodes_ips_test(Config) ->
-    % given
-    [Worker1 | _] = ?config(op_worker_nodes, Config),
-    ClusterIPs = rpc:call(Worker1, node_manager, get_cluster_ips, []),
-
-    ExpectedIPs = [list_to_binary(inet:ntoa(IP)) || IP <- ClusterIPs],
-    ExpectedPort = proplists:get_value(server_port,
-        application:get_env(rtransfer_link, transfer, []), 6665
-    ),
-    ExpectedNodes = lists:sort(
-        [#'IpAndPort'{ip = IP, port = ExpectedPort} || IP <- ExpectedIPs]
-    ),
-
-    {ok, Sock} = fuse_test_utils:connect_as_provider(
-        Worker1, ?CORRECT_PROVIDER_ID, ?CORRECT_TOKEN
-    ),
-
-    ssl:setopts(Sock, [{active, once}, {packet, 4}]),
-    RespNodes = fuse_test_utils:get_rtransfer_nodes_ips(Sock),
-
-    ?assertEqual(ExpectedNodes, RespNodes),
-    ok = ssl:close(Sock).
-
-
 sending_server_msg_via_incoming_connection_should_succeed(Config) ->
     % given
     [Worker1 | _] = ?config(op_worker_nodes, Config),
     {ok, {Sock, SessionId}} = fuse_test_utils:connect_via_token(Worker1),
 
-    Description = <<"desc">>,
-    ServerMsgInternal = #server_message{message_body = #status{
-        code = ?OK,
-        description = Description
-    }},
+    ServerMsgInternal = #server_message{message_body = #status{code = ?OK}},
     ServerMessageProtobuf = #'ServerMessage'{
         message_id = undefined,
-        message_body = {status, #'Status'{
-            code = ?OK,
-            description = Description
-        }}
+        message_body = {status, #'Status'{code = ?OK}}
     },
 
     % when
@@ -577,10 +532,7 @@ sending_client_msg_via_incoming_connection_should_fail(Config) ->
     [Worker1 | _] = ?config(op_worker_nodes, Config),
     {ok, {Sock, SessionId}} = fuse_test_utils:connect_via_token(Worker1),
 
-    ClientMsg = #client_message{message_body = #status{
-        code = ?OK,
-        description = <<"desc">>
-    }},
+    ClientMsg = #client_message{message_body = #status{code = ?OK}},
 
     % when
     ?assertMatch(
@@ -646,8 +598,7 @@ end_per_suite(_) ->
 
 init_per_testcase(Case, Config) when
     Case =:= provider_connection_test;
-    Case =:= rtransfer_connection_secret_test;
-    Case =:= rtransfer_nodes_ips_test
+    Case =:= rtransfer_connection_secret_test
 ->
     Workers = ?config(op_worker_nodes, Config),
     test_utils:mock_new(Workers, token_logic, [passthrough]),
@@ -683,8 +634,7 @@ init_per_testcase(_Case, Config) ->
 
 end_per_testcase(Case, Config) when
     Case =:= provider_connection_test;
-    Case =:= rtransfer_connection_secret_test;
-    Case =:= rtransfer_nodes_ips_test
+    Case =:= rtransfer_connection_secret_test
 ->
     Workers = ?config(op_worker_nodes, Config),
     test_utils:mock_unload(Workers, [token_logic]),

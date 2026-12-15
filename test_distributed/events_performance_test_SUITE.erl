@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -586,9 +586,7 @@ receive_file_written_events(SubId, SessId, AggRule, AggEvts) ->
 %%--------------------------------------------------------------------
 -spec flush(Worker :: node(), SubId :: subscription:id(), SessId :: session:id()) -> ok.
 flush(Worker, SubId, SessId) ->
-    ProviderId = rpc:call(Worker, oneprovider, get_id, []),
     rpc:call(Worker, event, flush, [#flush_events{
-        provider_id = ProviderId,
         subscription_id = SubId
     }, SessId]).
 

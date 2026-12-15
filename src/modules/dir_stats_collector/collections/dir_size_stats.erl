@@ -57,13 +57,11 @@
 %% API - generic stats
 -export([get_stats/1, get_stats/2, browse_historical_stats_collection/2, delete_stats/1]).
 %% API - reporting file size changes
--export([report_virtual_size_changed/2, report_virtual_size_changed/3, report_logical_size_changed/2,
-    report_physical_size_changed/3]).
+-export([report_virtual_size_changed/2, report_virtual_size_changed/3, report_physical_size_changed/3]).
 %% API - reporting file count changes
 -export([report_file_created/2, report_file_created_without_state_check/2, report_file_deleted/2]).
 %% API - hooks
--export([on_link_register/2, on_link_deregister/1, on_local_file_delete/1,
-    report_remote_links_change/2, handle_references_list_changes/4,
+-export([on_link_register/2, on_file_deleted_locally/1, report_remote_links_change/2, handle_references_list_changes/3,
     on_opened_file_delete/2, on_deleted_file_close/2]).
 
 %% dir_stats_collection_behaviour callbacks
@@ -118,12 +116,7 @@ end).
 
 -record(reference_list_changes, {
     added = [] :: file_meta_hardlinks:references_list(),
-    removed = [] :: file_meta_hardlinks:references_list(),
-    % If main reference is removed, it is stored in this field as it has to be treated differently
-    % (the field is list as this record can aggregate information about multiple operations).
-    % The reason for this special handling is that only one reference per file can have VIRTUAL_SIZE greater than 0
-    % (all references have the same LOGICAL_SIZE, but only first has VIRTUAL_SIZE set).
-    removed_main_refs = [] :: file_meta_hardlinks:references_list()
+    removed = [] :: file_meta_hardlinks:references_list()
 }).
 
 % opened file deletion (closing last handle of opened file) require special handling
@@ -196,23 +189,22 @@ report_virtual_size_changed(Guid, SizeDiff, UpdateReason) ->
         [?OPENED_DELETED_FILE_LINK_PATTERN = MainRef] ->
             ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(MainRef, SpaceId),
                 ?MODULE, #{?VIRTUAL_SIZE => SizeDiff});
-        [MainRef | References] ->
-            ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(MainRef, SpaceId), ?MODULE,
-                #{?VIRTUAL_SIZE => SizeDiff, ?LOGICAL_SIZE => SizeDiff}),
+        [] ->
+            ok = dir_stats_collector:update_stats_of_parent(Guid, ?MODULE, #{?VIRTUAL_SIZE => SizeDiff});
+        [FirstRef | _] = References ->
+            MainRef = resolve_main_hardlink(Uuid, FirstRef),
+            case lists:member(MainRef, References) of
+                true ->
+                    ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(MainRef, SpaceId), ?MODULE,
+                        #{?VIRTUAL_SIZE => SizeDiff});
+                false ->
+                    ok
+            end,
             lists:foreach(fun(Ref) ->
                 ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(Ref, SpaceId), ?MODULE,
                     #{?LOGICAL_SIZE => SizeDiff})
-            end, References);
-        [] ->
-            ok = dir_stats_collector:update_stats_of_parent(Guid, ?MODULE, #{?VIRTUAL_SIZE => SizeDiff})
+            end, References)
     end.
-
-
--spec report_logical_size_changed(file_id:file_guid(), integer()) -> ok.
-report_logical_size_changed(_Guid, 0) ->
-    ok;
-report_logical_size_changed(Guid, SizeDiff) ->
-    ok = dir_stats_collector:update_stats_of_parent(Guid, ?MODULE, #{?LOGICAL_SIZE => SizeDiff}).
 
 
 -spec report_physical_size_changed(file_id:file_guid(), storage:id(), integer()) -> ok.
@@ -220,13 +212,11 @@ report_physical_size_changed(_Guid, _StorageId, 0) ->
     ok;
 report_physical_size_changed(Guid, StorageId, SizeDiff) ->
     {Uuid, SpaceId} = file_id:unpack_guid(Guid),
-    ok = case get_conflict_protected_reference_list(Uuid) of
-        [MainRef | _] ->
-            dir_stats_collector:update_stats_of_parent(
-                file_id:pack_guid(MainRef, SpaceId), ?MODULE, #{?PHYSICAL_SIZE(StorageId) => SizeDiff});
-        _ ->
-            dir_stats_collector:update_stats_of_parent(Guid, ?MODULE, #{?PHYSICAL_SIZE(StorageId) => SizeDiff})
-    end.
+    replica_synchronizer:apply(file_ctx:new_by_guid(Guid), fun() ->
+        MainRef = resolve_main_hardlink(Uuid, Uuid),
+        dir_stats_collector:update_stats_of_parent(
+            file_id:pack_guid(MainRef, SpaceId), ?MODULE, #{?PHYSICAL_SIZE(StorageId) => SizeDiff})
+    end).
 
 
 %%%===================================================================
@@ -273,50 +263,30 @@ on_link_register(TargetFileCtx, TargetParentGuid) ->
     end.
 
 
--spec on_link_deregister(file_ctx:ctx()) -> ok.
-on_link_deregister(FileCtx) ->
-    LinkUuid = file_ctx:get_logical_uuid_const(FileCtx),
-    LinkGuid = file_ctx:get_logical_guid_const(FileCtx),
-    ReferencedFileCtx = file_ctx:ensure_based_on_referenced_guid(FileCtx),
-
-    ?IGNORE_LOCATION_MISSING(?FLUSH(begin
-        {FileSizes, _} = file_ctx:prepare_file_size_summary(ReferencedFileCtx, throw_on_missing_location),
-        case file_meta_hardlinks:list_references(file_ctx:get_logical_uuid_const(ReferencedFileCtx)) of
-            {ok, [LinkUuid]} ->
-                update_using_size_summary(LinkGuid, FileSizes, true, subtract),
-                update_using_size_summary(file_ctx:get_logical_guid_const(ReferencedFileCtx),
-                    FileSizes, true, add);
-            {ok, [LinkUuid, NextRef | _]} ->
-                update_using_size_summary(LinkGuid, FileSizes, true, subtract),
-                SpaceId = file_ctx:get_space_id_const(FileCtx),
-                update_using_size_summary(file_id:pack_guid(NextRef, SpaceId), FileSizes, false, add);
-            {ok, References} ->
-                case lists:member(LinkUuid, References) of
-                    true ->
-                        report_logical_size_changed(LinkGuid,
-                            -1 * proplists:get_value(virtual, FileSizes));
-                    false ->
-                        ok
-                end;
-            _ ->
-                ok
-        end
-    end)).
-
-
--spec on_local_file_delete(file_ctx:ctx()) -> file_meta_hardlinks:references_presence().
-on_local_file_delete(FileCtx) ->
+-spec on_file_deleted_locally(file_ctx:ctx()) -> file_meta_hardlinks:references_presence().
+on_file_deleted_locally(FileCtx) ->
     FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
     SpaceId = file_ctx:get_space_id_const(FileCtx),
     replica_synchronizer:apply(FileCtx, fun() ->
         ?IGNORE_LOCATION_MISSING(?FLUSH(begin
-            {FileSizes, _} = file_ctx:prepare_file_size_summary(FileCtx, throw_on_missing_location),
-            case file_meta_hardlinks:list_references(FileUuid) of
-                {ok, []} ->
+            {FileSizes, FileCtx2} = file_ctx:prepare_file_size_summary(FileCtx, throw_on_missing_location),
+            {ok, References} = file_meta_hardlinks:list_references(FileUuid),
+            case References -- [FileUuid] of
+                [] ->
                     no_references_left;
-                {ok, [NextRef | _]} ->
-                    update_using_size_summary(file_ctx:get_logical_guid_const(FileCtx), FileSizes, true, subtract),
-                    update_using_size_summary(file_id:pack_guid(NextRef, SpaceId), FileSizes, false, add),
+                [NextRef | _] ->
+                    case file_ctx:get_local_file_location_doc_const(FileCtx2) of
+                        #document{value = #file_location{main_hardlink_uuid = FileUuid}} ->
+                            {ok, _} = fslogic_location:set_main_hardlink(NextRef),
+                            % no need to update logical size of next ref because it is a hardlink so logical size was
+                            % already counted (as is for every hardlink)
+                            update_using_size_summary(file_ctx:get_logical_guid_const(FileCtx2), FileSizes, true, subtract),
+                            update_using_size_summary(file_id:pack_guid(NextRef, SpaceId), FileSizes, false, add);
+                        _ ->
+                            % not the main hardlink was deleted - decrease logical size (it is counted for each hardlink)
+                            lists:member(FileUuid, References) andalso update_logical_size(
+                                file_ctx:get_logical_guid_const(FileCtx2), -1 * proplists:get_value(virtual, FileSizes))
+                    end,
                     has_at_least_one_reference
             end
         end), file_meta_hardlinks:inspect_references(FileUuid))
@@ -348,34 +318,24 @@ report_remote_links_change(Uuid, SpaceId) ->
 %% @end
 %%--------------------------------------------------------------------
 -spec handle_references_list_changes(file_id:file_guid(), file_meta_hardlinks:references_list(),
-    file_meta_hardlinks:references_list(), file_meta_hardlinks:references_list()) -> ok.
-handle_references_list_changes(Guid, AddedReferences, RemovedReferences, OldRefsList) ->
+    file_meta_hardlinks:references_list()) -> ok.
+handle_references_list_changes(Guid, AddedReferences, RemovedReferences) ->
     FileCtx = file_ctx:new_by_guid(Guid),
     SpaceId = file_ctx:get_space_id_const(FileCtx),
     Uuid = file_ctx:get_referenced_uuid_const(FileCtx),
     node_cache:update({?MODULE, Uuid}, fun(NotProcessedReferenceChanges) ->
-        NewRemovedMainRefs = case OldRefsList of
-            [FirstOldRef | _] ->
-                case lists:member(FirstOldRef, RemovedReferences) of
-                    true -> NotProcessedReferenceChanges#reference_list_changes.removed_main_refs ++ [FirstOldRef];
-                    false -> NotProcessedReferenceChanges#reference_list_changes.removed_main_refs
-                end;
-            _ ->
-                NotProcessedReferenceChanges#reference_list_changes.removed_main_refs
-        end,
         {ok, NotProcessedReferenceChanges#reference_list_changes{
             added = NotProcessedReferenceChanges#reference_list_changes.added ++ AddedReferences,
-            removed = NotProcessedReferenceChanges#reference_list_changes.removed ++ RemovedReferences -- NewRemovedMainRefs,
-            removed_main_refs = NewRemovedMainRefs
+            removed = NotProcessedReferenceChanges#reference_list_changes.removed ++ RemovedReferences
         }, infinity}
     end, #reference_list_changes{}),
 
+    % % @TODO VFS-12199 do it on some persistent process, so it can be restarted after provider stoppage
     spawn(fun() ->
         replica_synchronizer:apply(FileCtx, fun() ->
             ReferenceListChanges = node_cache:get({?MODULE, Uuid}, #reference_list_changes{}),
             AddedList = ReferenceListChanges#reference_list_changes.added,
             RemovedList = ReferenceListChanges#reference_list_changes.removed,
-            RemovedMainRefs = ReferenceListChanges#reference_list_changes.removed_main_refs,
 
             ?IGNORE_LOCATION_MISSING(?FLUSH(begin
                 {FileSizes, _} = file_ctx:prepare_file_size_summary(FileCtx, throw_on_missing_location),
@@ -384,32 +344,40 @@ handle_references_list_changes(Guid, AddedReferences, RemovedReferences, OldRefs
                 report_logical_size_changed_for_ref_list(AddedList -- RemovedList, SpaceId, Size),
                 report_logical_size_changed_for_ref_list(RemovedList -- AddedList, SpaceId, -Size),
 
-                case RemovedMainRefs of
-                    [] ->
-                        ok;
-                    [MainRef | _] ->
-                        update_using_size_summary(file_id:pack_guid(MainRef, SpaceId), FileSizes, true, subtract),
+                case file_ctx:get_local_file_location_doc_const(FileCtx) of
+                    #document{value = #file_location{main_hardlink_uuid = MainRef}} ->
+                        case lists:member(MainRef, RemovedList) of
+                            true ->
+                                % check changes resolve has finished (it blocks updates on file)
+                                file_meta:update(Uuid, fun(_) -> {error, do_nothing} end),
 
-                        % check changes resolve has finished (it blocks updates on file)
-                        file_meta:update(Uuid, fun(_) -> {error, do_nothing} end),
-
-                        case file_meta_hardlinks:list_references(Uuid) of
-                            {ok, [NewMainRef | _]} ->
-                                update_using_size_summary(file_id:pack_guid(NewMainRef, SpaceId), FileSizes, false, add);
-                            _ ->
-                                update_using_size_summary(Guid, FileSizes, true, add)
-                        end
+                                case file_meta_hardlinks:list_references(Uuid) of
+                                    {ok, [NewMainRef | _]} ->
+                                        {ok, _} = fslogic_location:set_main_hardlink(NewMainRef),
+                                        % no need to change logical size, as it was already removed earlier
+                                        % and for new main it was already counted (all hardlinks count logical size)
+                                        update_using_size_summary(file_id:pack_guid(MainRef, SpaceId), FileSizes, false, subtract),
+                                        update_using_size_summary(file_id:pack_guid(NewMainRef, SpaceId), FileSizes, false, add);
+                                    _ ->
+                                        report_logical_size_changed_for_ref_list([MainRef], SpaceId, Size)
+                                end;
+                            false ->
+                                ok
+                        end;
+                    undefined ->
+                        % the location was deleted after the size summary was prepared - its deletion
+                        % accounts the sizes on its own
+                        ok
                 end
             end)),
 
             node_cache:update({?MODULE, Uuid}, fun(NewReferenceListChanges) ->
                 NewRecord = #reference_list_changes{
                     added = NewReferenceListChanges#reference_list_changes.added -- AddedList,
-                    removed = NewReferenceListChanges#reference_list_changes.removed -- RemovedList,
-                    removed_main_refs = NewReferenceListChanges#reference_list_changes.removed_main_refs -- RemovedMainRefs
+                    removed = NewReferenceListChanges#reference_list_changes.removed -- RemovedList
                 },
                 case NewRecord of
-                    #reference_list_changes{added = [], removed = [], removed_main_refs = []} ->
+                    #reference_list_changes{added = [], removed = []} ->
                         clear;
                     _ ->
                         {ok, NewRecord, infinity}
@@ -426,9 +394,12 @@ handle_references_list_changes(Guid, AddedReferences, RemovedReferences, OldRefs
 on_opened_file_delete(FileCtx, TmpLinkUuid) ->
     ReferencedFileCtx = file_ctx:ensure_based_on_referenced_guid(FileCtx),
     SpaceId = file_ctx:get_space_id_const(FileCtx),
+    FileUuid = file_ctx:get_logical_uuid_const(FileCtx),
     ?IGNORE_LOCATION_MISSING(?FLUSH(begin
         {FileSizes, _} = file_ctx:prepare_file_size_summary(ReferencedFileCtx, throw_on_missing_location),
-        update_using_size_summary(file_ctx:get_logical_guid_const(ReferencedFileCtx), FileSizes, true, subtract),
+        MainRef = resolve_main_hardlink(FileUuid, FileUuid),
+        {ok, _} = fslogic_location:set_main_hardlink(TmpLinkUuid),
+        update_using_size_summary(file_id:pack_guid(MainRef, SpaceId), FileSizes, true, subtract),
         ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(TmpLinkUuid, SpaceId), ?MODULE,
             size_summary_to_stats(FileSizes, #{?REG_FILE_AND_LINK_COUNT => 1}, false))
     end)).
@@ -436,14 +407,7 @@ on_opened_file_delete(FileCtx, TmpLinkUuid) ->
 
 -spec on_deleted_file_close(file_ctx:ctx(), file_meta:uuid()) -> ok.
 on_deleted_file_close(FileCtx, TmpLinkUuid) ->
-    ReferencedFileCtx = file_ctx:ensure_based_on_referenced_guid(FileCtx),
-    SpaceId = file_ctx:get_space_id_const(FileCtx),
-    ?IGNORE_LOCATION_MISSING(?FLUSH(begin
-        {FileSizes, _} = file_ctx:prepare_file_size_summary(ReferencedFileCtx, throw_on_missing_location),
-        ok = dir_stats_collector:update_stats_of_parent(file_id:pack_guid(TmpLinkUuid, SpaceId), ?MODULE,
-            size_summary_to_stats(lists:map(fun({K, V}) -> {K, -V} end, FileSizes), #{?REG_FILE_AND_LINK_COUNT => -1}, false)),
-        update_using_size_summary(file_ctx:get_logical_guid_const(ReferencedFileCtx), FileSizes, false, add)
-    end)).
+    update_stats(file_id:pack_guid(TmpLinkUuid, file_ctx:get_space_id_const(FileCtx)), #{?REG_FILE_AND_LINK_COUNT => -1}).
 
 
 %%%===================================================================
@@ -571,6 +535,35 @@ get_ctx() ->
 %%% Internal functions
 %%%===================================================================
 
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% The reference a file's size is accounted to, which is the main hardlink recorded in the
+%% file's local file_location. A file that has no local location document has no recorded
+%% main hardlink - the location of a file being created is not there yet, and the one of a
+%% file being deleted is already gone - and the size is then accounted to FallbackRef.
+%% NOTE: must not raise. report_virtual_size_changed/3 and report_physical_size_changed/3 run where
+%% an exception takes a long lived process down with it, report_physical_size_changed/3 inside the
+%% replica synchronizer of the file itself; an approximate statistic is by far the lesser of the two outcomes.
+%% @end
+%%--------------------------------------------------------------------
+-spec resolve_main_hardlink(file_meta:uuid(), FallbackRef :: file_meta:uuid()) ->
+    file_meta:uuid().
+resolve_main_hardlink(Uuid, FallbackRef) ->
+    case fslogic_location:get_main_hardlink(Uuid) of
+        {ok, MainRef} -> MainRef;
+        {error, _} -> FallbackRef
+    end.
+
+
+%% @private
+-spec update_logical_size(file_id:file_guid(), integer()) -> ok.
+update_logical_size(_Guid, 0) ->
+    ok;
+update_logical_size(Guid, SizeDiff) ->
+    ok = dir_stats_collector:update_stats_of_parent(Guid, ?MODULE, #{?LOGICAL_SIZE => SizeDiff}).
+
+
 %% @private
 -spec init_existing_child(file_id:file_guid(), file_meta:doc()) -> dir_stats_collection:collection().
 init_existing_child(Guid, #document{key = Uuid} = Doc) ->
@@ -593,14 +586,12 @@ init_existing_child(Guid, #document{key = Uuid} = Doc) ->
                     {?LINK_TYPE, ?OPENED_DELETED_FILE_LINK_PATTERN} -> % Hardlink of deleted opened file
                         (init_reg_file(Guid))#{?LOGICAL_SIZE => 0};
                     {?LINK_TYPE, _} -> % Standard hardlink
-                        case file_meta_hardlinks:list_references(fslogic_file_id:ensure_referenced_uuid(Uuid)) of
-                            {ok, [Uuid | _]} ->
-                                init_reg_file(Guid); % Referenced file_meta is deleted - first hardlink is counted as file
-                            _ ->
-                                init_hardlink(Guid)
+                        case ensure_main_hardlink_among_references(Uuid) of
+                            Uuid -> init_reg_file(Guid);
+                            _ -> init_hardlink(Guid)
                         end;
                     _ ->
-                        % Syminks are counted with size 0
+                        % Symlinks are counted with size 0
                         EmptyCurrentStats = gen_empty_current_stats(Guid),
                         EmptyCurrentStats#{?REG_FILE_AND_LINK_COUNT => 1}
                 end
@@ -608,6 +599,33 @@ init_existing_child(Guid, #document{key = Uuid} = Doc) ->
                 Error:Reason:Stacktrace ->
                     handle_init_error(Guid, Error, Reason, Stacktrace),
                     #{?REG_FILE_AND_LINK_COUNT => 1, ?FILE_ERROR_COUNT => 1}
+            end
+    end.
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% Returns the main hardlink of the file referenced by HardlinkUuid. A main hardlink that is not among the
+%% references (e.g. the deleted file itself, left by file_location:upgrade_record/2) is replaced with the
+%% head of the references. All references share the location of the referenced file, so the first of them
+%% initialized repairs it for all of them.
+%% @end
+%%--------------------------------------------------------------------
+-spec ensure_main_hardlink_among_references(file_meta:uuid()) -> file_meta:uuid().
+ensure_main_hardlink_among_references(HardlinkUuid) ->
+    {ok, MainHardlinkUuid} = fslogic_location:get_main_hardlink(HardlinkUuid),
+    [FirstReference | _] = References = get_conflict_protected_reference_list(HardlinkUuid, other),
+    case lists:member(MainHardlinkUuid, References) of
+        true ->
+            MainHardlinkUuid;
+        false ->
+            case fslogic_location:replace_main_hardlink(MainHardlinkUuid, FirstReference) of
+                {ok, _} ->
+                    FirstReference;
+                {error, main_hardlink_changed} ->
+                    {ok, CurrentMainHardlinkUuid} = fslogic_location:get_main_hardlink(HardlinkUuid),
+                    CurrentMainHardlinkUuid
             end
     end.
 
@@ -832,11 +850,6 @@ decode_stat_name(6) -> ?LOGICAL_SIZE.
 
 
 %% @private
--spec get_conflict_protected_reference_list(file_meta:uuid()) -> file_meta_hardlinks:references_list().
-get_conflict_protected_reference_list(Uuid) ->
-    get_conflict_protected_reference_list(Uuid, other).
-
-%% @private
 -spec get_conflict_protected_reference_list(file_meta:uuid(), update_reason()) -> file_meta_hardlinks:references_list().
 get_conflict_protected_reference_list(Uuid, UpdateReason) ->
     ReferencesList = case file_meta_hardlinks:list_references(Uuid) of
@@ -846,9 +859,11 @@ get_conflict_protected_reference_list(Uuid, UpdateReason) ->
             [Uuid] % Storage import creates location before file_meta
     end,
 
-    #reference_list_changes{added = Added, removed = Removed, removed_main_refs = RemovedMainRefs} =
-        node_cache:get({?MODULE, Uuid}, #reference_list_changes{}),
-    case (RemovedMainRefs ++ ReferencesList ++ Removed) -- Added of
+    % changes are cached under the referenced uuid (see handle_references_list_changes/3),
+    % while Uuid may be the uuid of a hardlink (the main hardlink of a file_location)
+    #reference_list_changes{added = Added, removed = Removed} =
+        node_cache:get({?MODULE, fslogic_file_id:ensure_referenced_uuid(Uuid)}, #reference_list_changes{}),
+    case (ReferencesList ++ Removed) -- Added of
         [] ->
             case UpdateReason of
                 % stats of deleted opened files are handled specially (see on_opened_file_delete/2 and on_deleted_file_close/2);
@@ -888,5 +903,5 @@ size_summary_to_stats(SizeSummary, InitialStats, UpdateLogicalSize) ->
 -spec report_logical_size_changed_for_ref_list([file_meta:uuid()], od_space:id(), integer()) -> ok.
 report_logical_size_changed_for_ref_list(Uuids, SpaceId, SizeDiff) ->
     lists:foreach(fun(RefUuid) ->
-        report_logical_size_changed(file_id:pack_guid(RefUuid, SpaceId), SizeDiff)
+        update_logical_size(file_id:pack_guid(RefUuid, SpaceId), SizeDiff)
     end, Uuids).

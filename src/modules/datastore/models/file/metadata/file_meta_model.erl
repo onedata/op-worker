@@ -476,15 +476,9 @@ resolve_conflict(_Ctx,
                         end
                 end,
 
-                case
-                    file_meta:is_deleted(NewDoc) andalso
-                    (not file_meta:is_deleted(PrevDoc)) andalso
-                    dir_stats_collector:is_uuid_counted(Uuid)
-                of
-                    true ->
-                        dir_size_stats:report_file_deleted(Type, file_id:pack_guid(NewParentUuid, SpaceId));
-                    false ->
-                        ok
+                case is_deleted_by_remote_version(NewDoc, PrevDoc) of
+                    true -> report_deleted_to_dir_stats(NewDoc, NewParentUuid);
+                    false -> ok
                 end,
 
                 case (Mode =/= PrevMode) orelse (Acl =/= PrevAcl) of
@@ -497,15 +491,18 @@ resolve_conflict(_Ctx,
                 end
             end);
         false ->
-            ok
+            case is_deleted_by_remote_version(NewDoc, PrevDoc) of
+                true -> spawn(fun() -> report_deleted_to_dir_stats(NewDoc, PrevParentUuid) end);
+                false -> ok
+            end
     end,
 
     case fslogic_file_id:is_link_uuid(Uuid) of
         true ->
-            default;
+            preserve_deletion(default, NewDoc, PrevDoc);
         false ->
             file_meta_hardlinks:update_stats_on_merge(NewDoc, PrevDoc),
-            case file_meta_hardlinks:merge_references(NewDoc, PrevDoc) of
+            Resolution = case file_meta_hardlinks:merge_references(NewDoc, PrevDoc) of
                 not_mutated when NewReferences =:= PrevReferences ->
                     default;
                 not_mutated ->
@@ -519,7 +516,8 @@ resolve_conflict(_Ctx,
                         false -> PrevDoc
                     end,
                     {true, DocBase#document{value = RecordBase#file_meta{references = MergedReferences}}}
-            end
+            end,
+            preserve_deletion(Resolution, NewDoc, PrevDoc)
     end.
 
 
@@ -580,6 +578,50 @@ on_remote_doc_created(_Ctx, #document{
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
+
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% A deleted file_meta is never brought back, while a concurrent version (e.g. the one in which
+%% the creator of a hardlink deregisters it) may still win by revision - the deletion is then
+%% carried over to the resolved version.
+%% @end
+%%--------------------------------------------------------------------
+-spec preserve_deletion(default | {true, file_meta:doc()} | ignore, file_meta:doc(), file_meta:doc()) ->
+    default | {true, file_meta:doc()} | ignore.
+preserve_deletion(Resolution, NewDoc = #document{revs = [NewRev | _]}, PrevDoc = #document{revs = [PrevRev | _]}) ->
+    ResolvedDoc = #document{value = ResolvedRecord} = case Resolution of
+        {true, Doc} ->
+            Doc;
+        ignore ->
+            PrevDoc;
+        default ->
+            case datastore_rev:is_greater(NewRev, PrevRev) of
+                true -> NewDoc;
+                false -> PrevDoc
+            end
+    end,
+    IsDeletedInAnyVersion = file_meta:is_deleted(NewDoc) orelse file_meta:is_deleted(PrevDoc),
+    case IsDeletedInAnyVersion andalso not file_meta:is_deleted(ResolvedDoc) of
+        true -> {true, ResolvedDoc#document{value = ResolvedRecord#file_meta{deleted = true}}};
+        false -> Resolution
+    end.
+
+
+%% @private
+-spec is_deleted_by_remote_version(file_meta:doc(), file_meta:doc()) -> boolean().
+is_deleted_by_remote_version(NewDoc, PrevDoc) ->
+    file_meta:is_deleted(NewDoc) andalso not file_meta:is_deleted(PrevDoc).
+
+
+%% @private
+-spec report_deleted_to_dir_stats(file_meta:doc(), file_meta:uuid()) -> ok.
+report_deleted_to_dir_stats(#document{key = Uuid, scope = SpaceId, value = #file_meta{type = Type}}, ParentUuid) ->
+    case dir_stats_collector:is_uuid_counted(Uuid) of
+        true -> dir_size_stats:report_file_deleted(Type, file_id:pack_guid(ParentUuid, SpaceId));
+        false -> ok
+    end.
 
 
 %% @private

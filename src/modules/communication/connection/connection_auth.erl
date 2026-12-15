@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Michal Wrzeszcz
-%%% @copyright (C) 2018 ACK CYFRONET AGH
+%%% @copyright (C) 2018-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -50,13 +50,13 @@ get_handshake_error_msg(incompatible_client_version) ->
 get_handshake_error_msg(invalid_token) ->
     #server_message{
         message_body = #handshake_response{
-            status = 'INVALID_MACAROON'
+            status = 'INVALID_TOKEN'
         }
     };
 get_handshake_error_msg(expired_token) ->
     #server_message{
         message_body = #handshake_response{
-            status = 'MACAROON_EXPIRED'
+            status = 'TOKEN_EXPIRED'
         }
     };
 get_handshake_error_msg(invalid_provider) ->

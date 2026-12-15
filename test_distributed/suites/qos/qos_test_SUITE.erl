@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Michal Cwiertnia
-%%% @copyright (C) 2019 ACK CYFRONET AGH
+%%% @copyright (C) 2019-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -269,11 +269,11 @@ qos_audit_log_test_base(ExpectedStatus, Type) ->
                     % error mocked in init_per_testcase
                     <<"reason">> => #{
                         <<"ctx">> => null,
-                        <<"description">> => <<"Operation failed with POSIX error: enoent.">>,
+                        <<"description">> => <<"The operation failed with the POSIX error \"enoent\".">>,
                         <<"details">> => #{<<"errno">> => <<"enoent">>},
                         <<"id">> => <<"posix">>
                     },
-                    <<"description">> => <<"Failed to reconcile local replica: Operation failed with POSIX error: enoent.">>
+                    <<"description">> => <<"Failed to reconcile local replica: The operation failed with the POSIX error \"enoent\".">>
                 },
                 <<"error">>
             }

@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2022 ACK CYFRONET AGH
+%%% @copyright (C) 2022 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -58,6 +58,7 @@
 
 % how often logs appear when Openfaas is unreachable during status check
 -define(OPENFAAS_UNREACHABLE_LOG_INTERVAL, 1800). % 30 minutes
+-define(OPENFAAS_UNREACHABLE_LOG_THROTTLE_ID, {?MODULE, openfaas_unreachable}).
 
 -define(REPORT_OPENFAAS_DOWN_TO_ATM_WORKFLOW_EXECUTION_LAYER,
     report_openfaas_down_to_atm_workflow_execution_layer
@@ -169,7 +170,13 @@ handle_continue(nonblocking_state_init, undefined) ->
     {noreply, NewState :: state(), non_neg_integer()}.
 handle_info(timeout, State = #state{status = CurrentStatus}) ->
     NewStatus = check_openfaas_status(),
-    NewStatus /= CurrentStatus andalso atm_openfaas_status_cache:save(?CACHE_ID, NewStatus),
+    case NewStatus of
+        CurrentStatus ->
+            ok;
+        _ ->
+            atm_openfaas_status_cache:save(?CACHE_ID, NewStatus),
+            log_status_change(CurrentStatus, NewStatus)
+    end,
 
     {noreply, handle_status_update(NewStatus, State), timer:seconds(?STATUS_CHECK_INTERVAL_SECONDS)};
 
@@ -225,14 +232,35 @@ check_openfaas_status() ->
             {ok, ?HTTP_500_INTERNAL_SERVER_ERROR, _RespHeaders, _RespBody} ->
                 unhealthy;
             _ ->
-                utils:throttle({?MODULE, ?LINE}, ?OPENFAAS_UNREACHABLE_LOG_INTERVAL, fun() ->
+                LogFun = fun() ->
                     ?critical("OpenFaaS service is unreachable (due to e.g. incorrect configuration)")
-                end),
+                end,
+                utils:throttle(
+                    ?OPENFAAS_UNREACHABLE_LOG_THROTTLE_ID,
+                    ?OPENFAAS_UNREACHABLE_LOG_INTERVAL,
+                    LogFun
+                ),
                 unreachable
         end
     catch throw:?ERR_ATM_OPENFAAS_NOT_CONFIGURED ->
         not_configured
     end.
+
+
+%% @private
+-spec log_status_change(PreviousStatus :: status(), NewStatus :: status()) -> ok.
+log_status_change(PreviousStatus, healthy) ->
+    % so that the next outage is logged at once, not when the interval runs out
+    utils:reset_throttle_interval(?OPENFAAS_UNREACHABLE_LOG_THROTTLE_ID),
+    case PreviousStatus of
+        not_configured -> ?notice("OpenFaaS service is healthy (previous status: not_configured)");
+        _ -> ?notice("OpenFaaS service is healthy again (previous status: ~w)", [PreviousStatus])
+    end;
+log_status_change(_PreviousStatus, unhealthy) ->
+    ?critical("OpenFaaS service is unhealthy (its health check responds with an error)");
+log_status_change(_PreviousStatus, _NewStatus) ->
+    % unreachable is logged by the status check itself
+    ok.
 
 
 %% @private

@@ -391,14 +391,14 @@ exclude_old_blocks(RemoteLocations, BlocksToSync) ->
     RemoteList = lists:flatmap(fun(#document{
         value = #file_location{
             storage_id = StorageId,
-            file_id = FileId,
+            storage_file_id = StorageFileId,
             provider_id = ProviderId,
             version_vector = VV
         }} = FL) ->
         RemoteBlocks = fslogic_location_cache:get_blocks(FL,
             #{overlapping_blocks => BlocksToSync}),
         lists:map(fun(RB) ->
-            {RB, {ProviderId, VV, {StorageId, FileId}}}
+            {RB, {ProviderId, VV, {StorageId, StorageFileId}}}
         end, RemoteBlocks)
     end, RemoteLocations),
 

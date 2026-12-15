@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -52,7 +52,6 @@
     get_dir_distribution_2_test/1,
     get_dir_distribution_3_test/1,
     get_dir_distribution_4_test/1,
-    get_dir_distribution_backwards_compatibility_test/1,
     get_symlink_distribution_test/1,
     
     get_reg_file_storage_locations_test_posix/1,
@@ -95,7 +94,6 @@ groups() -> [
         get_dir_distribution_2_test,
         get_dir_distribution_3_test,
         get_dir_distribution_4_test,
-        get_dir_distribution_backwards_compatibility_test,
         get_historical_dir_size_stats_schema_test,
         get_historical_dir_size_stats_layout_test,
         get_historical_dir_size_stats_slice_test,
@@ -279,7 +277,7 @@ get_attrs_on_provider_not_supporting_space_test(_Config) ->
 
     ValidateRestCallResultFun = fun(_, {ok, RespCode, _RespHeaders, RespBody}) ->
         ExpError = ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id)),
-        ?assertEqual({?HTTP_400_BAD_REQUEST, ExpError}, {RespCode, RespBody})
+        ?assertEqual({?HTTP_404_NOT_FOUND, ExpError}, {RespCode, RespBody})
     end,
     ValidateGsCallResultFun = fun(_, Result) ->
         ?assertEqual(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id), Result)
@@ -340,10 +338,12 @@ test_for_hardlink_between_files_test(_Config) ->
             ValidateResultFun(Guid, MappedResult, {ok, #{}}, ?ERROR_NOT_FOUND, ?ERR_BAD_VALUE_IDENTIFIER(<<"guid">>))
     end,
     
+    % REST takes an id that isn't an object id for a space id, so instead of
+    % a bad identifier it answers that the space isn't supported here
     ValidateRestCallResultFun = fun
         (_, {ok, RespCode, _RespHeaders, _RespBody}) ->
             Guid = api_test_memory:get(MemRef, <<"guid">>),
-            ValidateResultFun(Guid, RespCode, 204, 404, 400)
+            ValidateResultFun(Guid, RespCode, ?HTTP_204_NO_CONTENT, ?HTTP_404_NOT_FOUND, ?HTTP_404_NOT_FOUND)
     end,
     
     ?assert(onenv_api_test_runner:run_tests([
@@ -503,7 +503,7 @@ build_get_attrs_validate_rest_call_fun(FileAttr, ShareId) ->
                     {RespCode, maps:remove(<<"creationTime">>, RespBody)}
                 );
             {error, _} = Error ->
-                ?assertEqual({?HTTP_400_BAD_REQUEST, #{<<"error">> => errors:to_json(Error)}}, {RespCode, RespBody})
+                ?assertEqual({?HTTP_403_FORBIDDEN, #{<<"error">> => errors:to_json(Error)}}, {RespCode, RespBody})
         end
     end.
 
@@ -764,7 +764,7 @@ set_mode_on_provider_not_supporting_space_test(_Config) ->
 
     ValidateRestCallResultFun = fun(_, {ok, RespCode, _RespHeaders, RespBody}) ->
         ExpError = ?REST_ERROR(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id)),
-        ?assertEqual({?HTTP_400_BAD_REQUEST, ExpError}, {RespCode, RespBody})
+        ?assertEqual({?HTTP_404_NOT_FOUND, ExpError}, {RespCode, RespBody})
     end,
     ValidateGsCallResultFun = fun(_, Result) ->
         ?assertEqual(?ERR_SPACE_NOT_SUPPORTED_BY(SpaceId, P2Id), Result)
@@ -814,16 +814,16 @@ set_mode_data_spec() ->
             <<"posixPermissions">> => [<<"0000">>, <<"0707">>]
         },
         bad_values = [
-            {<<"mode">>, true, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"integer">>, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"0888">>, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"888">>, ?ERR_BAD_VALUE_INTEGER(<<"mode">>)},
-            {<<"mode">>, <<"77777">>, ?ERR_BAD_VALUE_NOT_IN_RANGE(<<"mode">>, 0, 8#1777)},
-            {<<"posixPermissions">>, true, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"integer">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"0888">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"888">>, ?ERR_BAD_VALUE_INTEGER(<<"posixPermissions">>)},
-            {<<"posixPermissions">>, <<"77777">>, ?ERR_BAD_VALUE_NOT_IN_RANGE(<<"posixPermissions">>, 0, 8#1777)}
+            {<<"mode">>, true, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"integer">>, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"0888">>, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"888">>, ?ERR_BAD_VALUE_OCTAL(<<"mode">>)},
+            {<<"mode">>, <<"77777">>, ?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(<<"mode">>, <<"0">>, <<"1777">>)},
+            {<<"posixPermissions">>, true, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"integer">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"0888">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"888">>, ?ERR_BAD_VALUE_OCTAL(<<"posixPermissions">>)},
+            {<<"posixPermissions">>, <<"77777">>, ?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(<<"posixPermissions">>, <<"0">>, <<"1777">>)}
         ]
     }.
 
@@ -1178,70 +1178,6 @@ get_dir_distribution_4_test(Config) ->
     get_distribution_test_base(FileType, DirGuid, ShareId, ExpDist1, Config).
 
 
-get_dir_distribution_backwards_compatibility_test(Config) ->
-    % Dir distributions with a provider in version before 25.0 (there are no locations_per_storage in response).
-    % Provider in older version is achieved by mocking response to the new provider rpc request as NOT_SUPPORTED.
-    FileType = <<"dir">>,
-
-    enable_dir_stats_collecting_for_space(krakow, space_krk_par),
-    enable_dir_stats_collecting_for_space(paris, space_krk_par),
-
-    SpaceId = oct_background:get_space_id(space_krk_par),
-    P1Id = oct_background:get_provider_id(krakow),
-    P1StorageId = get_storage_id(SpaceId, P1Id),
-    P2Id = oct_background:get_provider_id(paris),
-    P2StorageId = get_storage_id(SpaceId, P2Id),
-
-    [P2Node] = oct_background:get_provider_nodes(paris),
-    UserSessIdP1 = oct_background:get_user_session_id(user3, krakow),
-    UserSessIdP2 = oct_background:get_user_session_id(user3, paris),
-
-    #object{guid = DirGuid, shares = [ShareId]} = file_tree_test_utils:create_and_sync_file_tree(
-        user3, space_krk_par, #dir_spec{mode = 8#707, shares = [#share_spec{}]}
-    ),
-
-    ExpDist1 = #data_distribution_gather_result{distribution = #dir_distribution_gather_result{
-        distribution_per_provider = #{
-            P1Id => #provider_dir_distribution{
-                virtual_size = 0,
-                logical_size = 0,
-                physical_size_per_storage = #{P1StorageId => 0},
-                locations_per_storage = #{P1StorageId => undefined}
-            },
-            P2Id => #provider_dir_distribution{
-                virtual_size = 0,
-                logical_size = 0,
-                physical_size_per_storage = #{P2StorageId => 0},
-                locations_per_storage = #{<<"unknown">> => ?ERROR_NOT_SUPPORTED}
-            }
-        }
-    }},
-    wait_for_file_location_sync(paris, UserSessIdP2, DirGuid, ExpDist1),
-    get_distribution_test_base(FileType, DirGuid, ShareId, ExpDist1, Config),
-
-    {ok, FileGuid} = lfm_proxy:create(P2Node, UserSessIdP2, DirGuid, ?RAND_STR(), 8#707),
-    lfm_test_utils:write_file(P2Node, UserSessIdP2, FileGuid, 30, {rand_content, 20}),
-
-    ExpDist2 = #data_distribution_gather_result{distribution = #dir_distribution_gather_result{
-        distribution_per_provider = #{
-            P1Id => #provider_dir_distribution{
-                virtual_size = 50,
-                logical_size = 50,
-                physical_size_per_storage = #{P1StorageId => 0},
-                locations_per_storage = #{P1StorageId => undefined}
-            },
-            P2Id => #provider_dir_distribution{
-                virtual_size = 50,
-                logical_size = 50,
-                physical_size_per_storage = #{P2StorageId => 20},
-                locations_per_storage = #{<<"unknown">> => ?ERROR_NOT_SUPPORTED}
-            }
-        }
-    }},
-    wait_for_file_location_sync(krakow, UserSessIdP1, DirGuid, ExpDist2),
-    get_distribution_test_base(FileType, DirGuid, ShareId, ExpDist2, Config).
-
-
 get_symlink_distribution_test(Config) ->
     FileType = <<"sym">>,
     
@@ -1269,8 +1205,11 @@ get_symlink_distribution_test(Config) ->
                     name = <<"Get distribution for ", FileType/binary, " using /data/FileId/distribution rest endpoint">>,
                     type = rest,
                     prepare_args_fun = build_get_distribution_prepare_rest_args_fun(FileObjectId),
-                    validate_result_fun = fun(_TestCtx, {ok, RespCode, _RespHeaders, _RespBody}) ->
-                        ?assertEqual(?HTTP_400_BAD_REQUEST, RespCode)
+                    validate_result_fun = fun(_TestCtx, {ok, RespCode, _RespHeaders, RespBody}) ->
+                        ?assertEqual(
+                            {?HTTP_501_NOT_IMPLEMENTED, ?REST_ERROR(?ERR_NOT_SUPPORTED_FOR_SYMLINKS)},
+                            {RespCode, RespBody}
+                        )
                     end
                 }
             ]
@@ -1714,7 +1653,7 @@ get_historical_dir_size_stats_disabled_test(Config) ->
         ?assertEqual(?ERR_DIR_STATS_DISABLED_FOR_SPACE, Result)
     end,
     ValidateRestErrorCallFun = fun(_TestCtx, {ok, RespCode, _RespHeaders, RespBody}) ->
-        ?assertEqual(?HTTP_400_BAD_REQUEST, RespCode),
+        ?assertEqual(?HTTP_409_CONFLICT, RespCode),
         ?assertEqual(#{<<"error">> => errors:to_json(?ERR_DIR_STATS_DISABLED_FOR_SPACE)}, RespBody)
     end,
 
@@ -2078,15 +2017,6 @@ init_per_group(_Group, Config) ->
 end_per_group(_Group, Config) ->
     lfm_proxy:teardown(Config).
 
-init_per_testcase(get_dir_distribution_backwards_compatibility_test = Case, Config) ->
-    [P2Node] = oct_background:get_provider_nodes(paris),
-    test_utils:mock_new(P2Node, provider_rpc_worker),
-    test_utils:mock_expect(P2Node, provider_rpc_worker, handle, fun
-        (#provider_rpc_call{request = #provider_dir_distribution_get_request{}}) -> {ok, #status{code = ?EINVAL}};
-        (Request) -> meck:passthrough([Request])
-    end),
-    init_per_testcase(?DEFAULT_CASE(Case), Config);
-
 init_per_testcase(get_historical_dir_size_stats_slice_test = Case, Config) ->
     time_test_utils:freeze_time(Config),
     init_per_testcase(?DEFAULT_CASE(Case), Config);
@@ -2097,11 +2027,6 @@ init_per_testcase(_Case, Config) ->
 
 end_per_testcase(get_dir_distribution_3_test = Case, Config) ->
     enable_dir_stats_collecting_for_space(paris, space_krk_par),
-    end_per_testcase(?DEFAULT_CASE(Case), Config);
-
-end_per_testcase(get_dir_distribution_backwards_compatibility_test = Case, Config) ->
-    [P2Node] = oct_background:get_provider_nodes(paris),
-    test_utils:mock_unload(P2Node, [provider_rpc_worker]),
     end_per_testcase(?DEFAULT_CASE(Case), Config);
 
 end_per_testcase(get_historical_dir_size_stats_slice_test = Case, Config) ->

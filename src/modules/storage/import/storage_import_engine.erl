@@ -188,16 +188,16 @@ map_to_existing_file_uuid(ParentUuid, StorageFileId, FileBaseName, undefined) ->
                 case file_location:get_local(FileUuid) of
                     {ok, #document{value = #file_location{
                         storage_file_created = true,
-                        file_id = LocalFileId
+                        storage_file_id = LocalStorageFileId
                     }}} ->
-                        LocalFileId =:= StorageFileId;
+                        LocalStorageFileId =:= StorageFileId;
                     (_) ->
                         case dir_location:get(FileUuid) of
                             {ok, #document{value = #dir_location{
                                 storage_file_created = true,
-                                storage_file_id = LocalFileId
+                                storage_file_id = LocalStorageFileId
                             }}} ->
-                                LocalFileId =:= StorageFileId;
+                                LocalStorageFileId =:= StorageFileId;
                             (_) ->
                                 false
                         end
@@ -433,12 +433,12 @@ check_file_location_and_maybe_sync(StorageFileCtx, FileCtx, Info, StorageFileIsD
     case file_ctx:get_local_file_location_doc_const(FileCtx, {blocks_num, 2}) of
         FLDoc = #document{
             value = #file_location{
-                file_id = FileId,
-                rename_src_file_id = RenameSrcFileId,
+                storage_file_id = LocalStorageFileId,
+                rename_src_storage_file_id = RenameSrcStorageFileId,
                 size = Size
             }} ->
             StorageFileId = storage_file_ctx:get_storage_file_id_const(StorageFileCtx),
-            case {FileId =:= StorageFileId, RenameSrcFileId =:= StorageFileId} of
+            case {LocalStorageFileId =:= StorageFileId, RenameSrcStorageFileId =:= StorageFileId} of
                 {_, true} ->
                     % file is being renamed at the moment, ignore it
                     {?FILE_UNMODIFIED, FileCtx, StorageFileCtx};

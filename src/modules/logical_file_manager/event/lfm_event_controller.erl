@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Michal Wrzeszcz
-%%% @copyright (C) 2017 ACK CYFRONET AGH
+%%% @copyright (C) 2017-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -16,7 +16,7 @@
 -include("timeouts.hrl").
 
 %% API
--export([flush_event_queue/3]).
+-export([flush_event_queue/2]).
 
 %%%===================================================================
 %%% API
@@ -28,16 +28,16 @@
 %% for a given session, uuid and provider_id.
 %% @end
 %%--------------------------------------------------------------------
--spec flush_event_queue(session:id(), od_provider:id(), file_id:file_guid()) ->
+-spec flush_event_queue(session:id(), file_id:file_guid()) ->
     ok | {error, term()}.
 % TODO VFS-7448 - test production of events for hardlinks
-flush_event_queue(SessionId, ProviderId, FileGuid) ->
+flush_event_queue(SessionId, FileGuid) ->
     case session_utils:is_special(SessionId) of
         true ->
             ok;
         false ->
             [Manager] = event:get_event_managers(SessionId),
-            RecvRef = event:flush(ProviderId, fslogic_file_id:ensure_referenced_guid(FileGuid),
+            RecvRef = event:flush(fslogic_file_id:ensure_referenced_guid(FileGuid),
                 ?FILE_WRITTEN_SUB_ID, self(), Manager),
             receive_loop(RecvRef, Manager)
     end.

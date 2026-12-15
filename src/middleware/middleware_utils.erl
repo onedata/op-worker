@@ -32,6 +32,7 @@
     assert_space_supported_with_storage/2,
 
     decode_object_id/2,
+    decode_posix_permissions/3,
     assert_file_exists/2,
     has_access_to_file_space/2,
     assert_file_managed_locally/1
@@ -101,7 +102,7 @@ resolve_file_path(SessionId, Path) ->
 resolve_guid_by_relative_path(SessionId, RootFileGuid, RelativePath) ->
     case lfm:resolve_guid_by_relative_path(SessionId, RootFileGuid, RelativePath) of
         {ok, Guid} -> {ok, Guid};
-        {error, Errno} -> throw(?ERR_POSIX(?err_ctx(), Errno))
+        {error, Errno} -> throw(?to_od_error({error, Errno}))
     end.
 
 
@@ -170,6 +171,27 @@ decode_object_id(ObjectId, Key) ->
         Guid
     catch _:_ ->
         throw(?ERR_BAD_VALUE_IDENTIFIER(?err_ctx(), Key))
+    end.
+
+
+%%--------------------------------------------------------------------
+%% @doc
+%% Decodes POSIX permissions given as an octal number, such as <<"755">>,
+%% from 0 to MaxPerms.
+%% @end
+%%--------------------------------------------------------------------
+-spec decode_posix_permissions(binary(), binary(), file_meta:posix_permissions()) ->
+    file_meta:posix_permissions() | no_return().
+decode_posix_permissions(Value, Key, MaxPerms) ->
+    try binary_to_integer(Value, 8) of
+        Perms when Perms >= 0 andalso Perms =< MaxPerms ->
+            Perms;
+        _ ->
+            throw(?ERR_BAD_VALUE_OCTAL_NOT_IN_RANGE(
+                ?err_ctx(), Key, <<"0">>, integer_to_binary(MaxPerms, 8)
+            ))
+    catch error:badarg ->
+        throw(?ERR_BAD_VALUE_OCTAL(?err_ctx(), Key))
     end.
 
 

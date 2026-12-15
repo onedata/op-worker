@@ -1925,12 +1925,12 @@ create_location(Doc, _ParentDoc, LocId, Path) ->
     SpaceId = Doc#document.scope,
 
     {ok, [StorageId | _]} = space_logic:get_local_storages(SpaceId),
-    FileId = Path,
+    StorageFileId = Path,
     Location0 = #file_location{
         blocks = [#file_block{offset = 0, size = 3}],
         size = 3,
         provider_id = oneprovider:get_id(),
-        file_id = FileId,
+        storage_file_id = StorageFileId,
         storage_id = StorageId,
         uuid = FileUuid,
         space_id = SpaceId,
@@ -1946,7 +1946,7 @@ create_location(Doc, _ParentDoc, LocId, Path) ->
     Ctx = datastore_model_default:get_ctx(file_location),
     {ok, _} = datastore_model:save(Ctx, LocationDoc),
 
-    LeafLess = filename:dirname(FileId),
+    LeafLess = filename:dirname(StorageFileId),
     SDHandle0 = storage_driver:new_handle(?ROOT_SESS_ID, SpaceId, FileUuid, StorageId, LeafLess),
     case storage_driver:mkdir(SDHandle0, ?DEFAULT_DIR_PERMS, true) of
         ok -> ok;
@@ -1955,7 +1955,7 @@ create_location(Doc, _ParentDoc, LocId, Path) ->
     end,
 
 
-    SDHandle1 = storage_driver:new_handle(?ROOT_SESS_ID, SpaceId, FileUuid, StorageId, FileId),
+    SDHandle1 = storage_driver:new_handle(?ROOT_SESS_ID, SpaceId, FileUuid, StorageId, StorageFileId),
     FileContent = <<"abc">>,
     storage_driver:unlink(SDHandle1, size(FileContent)),
     ok = storage_driver:create(SDHandle1, ?DEFAULT_DIR_PERMS),

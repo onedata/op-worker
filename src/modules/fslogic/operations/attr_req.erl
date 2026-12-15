@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2016 ACK CYFRONET AGH
+%%% @copyright (C) 2016-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -258,8 +258,7 @@ update_times_insecure(UserCtx, FileCtx, ATime, MTime, CTime) ->
     % Flush events queue to prevent race with file_written_event
     % TODO VFS-7139: This is temporary solution to be removed after fixing oneclient
     SessId = user_ctx:get_session_id(UserCtx),
-    catch lfm_event_controller:flush_event_queue(
-        SessId, oneprovider:get_id(), file_ctx:get_logical_guid_const(FileCtx)),
+    catch lfm_event_controller:flush_event_queue(SessId, file_ctx:get_logical_guid_const(FileCtx)),
 
     times_api:report_change(FileCtx, #times{
         atime = utils:ensure_defined(ATime, 0),

@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2017 ACK CYFRONET AGH
+%%% @copyright (C) 2017-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license cited in 'LICENSE.txt'.
 %%% @end
 %%%-------------------------------------------------------------------
@@ -12,7 +12,7 @@
 -author("Krzysztof Trzepla").
 
 -include("modules/datastore/datastore_models.hrl").
--include("proto/oneprovider/dbsync_messages2.hrl").
+-include("proto/oneprovider/dbsync_messages.hrl").
 -include("global_definitions.hrl").
 -include("modules/dbsync/dbsync.hrl").
 -include_lib("ctool/include/test/test_utils.hrl").
@@ -125,7 +125,7 @@ status_should_be_broadcast_periodically(Config) ->
         ProviderIds2 = lists:delete(<<"p1">>, ProviderIds),
         LowProviderId = hd(ProviderIds2),
         HighProviderId = lists:last(ProviderIds2),
-        ?assertReceivedMatch({send, _, #tree_broadcast2{
+        ?assertReceivedMatch({send, _, #tree_broadcast{
             src_provider_id = <<"p1">>,
             low_provider_id = LowProviderId,
             high_provider_id = HighProviderId,
@@ -164,7 +164,7 @@ remote_changes_should_not_be_broadcast(Config) ->
             Doc = ?DOC(ProviderId, 1),
             gen_server:cast(Pid, {change, {ok, {change, Doc}}})
         end, lists:delete(<<"p1">>, get_providers(SpaceId))),
-        ?assertNotReceivedMatch({send, _, #tree_broadcast2{
+        ?assertNotReceivedMatch({send, _, #tree_broadcast{
             message_body = #changes_batch{docs = [_ | _]}
         }}, 500)
     end, ?config(spaces, Config)).
@@ -175,7 +175,7 @@ remote_changes_should_be_applied(Config) ->
         lists:foreach(fun(ProviderId) ->
             Docs = lists:map(fun(N) ->
                 Doc = ?DOC(ProviderId, N),
-                ?call(Worker, ProviderId, #tree_broadcast2{
+                ?call(Worker, ProviderId, #tree_broadcast{
                     src_provider_id = ProviderId,
                     low_provider_id = <<"p1">>,
                     high_provider_id = <<"p1">>,
@@ -202,7 +202,7 @@ resent_changes_should_be_applied(Config) ->
         lists:foreach(fun(ProviderId) ->
             Doc = ?DOC(ProviderId, 1),
             Doc2 = ?DOC(ProviderId, 2),
-            ?call(Worker, ProviderId, #tree_broadcast2{
+            ?call(Worker, ProviderId, #tree_broadcast{
                 src_provider_id = ProviderId,
                 low_provider_id = <<"p1">>,
                 high_provider_id = <<"p1">>,
@@ -232,7 +232,7 @@ remote_changes_duplicates_should_be_ignored(Config) ->
     lists:foreach(fun(SpaceId) ->
         lists:foreach(fun(ProviderId) ->
             Doc = ?DOC(ProviderId, 1),
-            Request = #tree_broadcast2{
+            Request = #tree_broadcast{
                 src_provider_id = ProviderId,
                 low_provider_id = <<"p1">>,
                 high_provider_id = <<"p1">>,
@@ -260,7 +260,7 @@ remote_changes_should_be_forwarded(Config) ->
         lists:foreach(fun(SrcProviderId) ->
             lists:foreach(fun(N) ->
                 Doc = ?DOC(SrcProviderId, N),
-                Request = #tree_broadcast2{
+                Request = #tree_broadcast{
                     src_provider_id = SrcProviderId,
                     low_provider_id = <<"p1">>,
                     high_provider_id = lists:nth(N, ProviderIds2),
@@ -287,7 +287,7 @@ missing_changes_should_be_requested(Config) ->
         ProviderIds2 = lists:delete(<<"p1">>, ProviderIds),
         lists:foreach(fun(SrcProviderId) ->
             Doc = ?DOC(SrcProviderId, 10),
-            Request = #tree_broadcast2{
+            Request = #tree_broadcast{
                 src_provider_id = SrcProviderId,
                 low_provider_id = <<"p1">>,
                 high_provider_id = lists:last(ProviderIds2),
@@ -302,7 +302,7 @@ missing_changes_should_be_requested(Config) ->
             },
             ?call(Worker, SrcProviderId, Request),
             lists:foreach(fun(_) ->
-                ?assertReceivedMatch({send, SrcProviderId, #changes_request2{
+                ?assertReceivedMatch({send, SrcProviderId, #changes_request{
                     space_id = SpaceId,
                     since = 1,
                     until = 10
@@ -319,7 +319,7 @@ future_changes_should_be_stashed(Config) ->
         lists:foreach(fun(SrcProviderId) ->
             Docs = lists:map(fun(N) ->
                 Doc = ?DOC(SrcProviderId, N),
-                Request = #tree_broadcast2{
+                Request = #tree_broadcast{
                     src_provider_id = SrcProviderId,
                     low_provider_id = <<"p1">>,
                     high_provider_id = lists:last(ProviderIds2),
@@ -337,7 +337,7 @@ future_changes_should_be_stashed(Config) ->
                     1 -> ok;
                     _ ->
                         ?assertReceivedMatch({send, SrcProviderId,
-                            #changes_request2{
+                            #changes_request{
                                 space_id = SpaceId,
                                 since = 1,
                                 until = N
@@ -360,7 +360,7 @@ changes_request_should_be_handled(Config) ->
         ProviderIds2 = lists:delete(<<"p1">>, ProviderIds),
         lists:foreach(fun(ProviderId) ->
             StreamId = dbsync_worker:get_on_demand_changes_stream_id(SpaceId, ProviderId),
-            Request = #changes_request2{
+            Request = #changes_request{
                 space_id = SpaceId,
                 since = 1,
                 until = 2,
@@ -498,13 +498,13 @@ assert_broadcast(Docs, SrcProviderId, RecvProviderIds) ->
 assert_broadcast(_SrcProviderId, []) ->
     ok;
 assert_broadcast(SrcProviderId, RecvProviders) ->
-    {send, RecvProviderId, #tree_broadcast2{
+    {send, RecvProviderId, #tree_broadcast{
         low_provider_id = LowProviderId,
         high_provider_id = HighProviderId,
         message_body = #changes_batch{
             docs = RecvDocs
         }
-    }} = ?assertReceivedMatch({send, _, #tree_broadcast2{
+    }} = ?assertReceivedMatch({send, _, #tree_broadcast{
         src_provider_id = SrcProviderId,
         message_body = #changes_batch{docs = [_ | _]}
     }}, ?TIMEOUT),

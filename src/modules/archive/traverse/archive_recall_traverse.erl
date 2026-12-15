@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Michal Stanisz
-%%% @copyright (C) 2021 ACK CYFRONET AGH
+%%% @copyright (C) 2021 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -114,8 +114,8 @@ start(ArchiveDoc, UserCtx, ParentGuid, TargetFilename) ->
                     {ok, RootFileGuid};
                 {error, eexist} ->
                     ?ERROR_ALREADY_EXISTS;
-                {error, Reason} ->
-                    ?ERR_POSIX(?err_ctx(), Reason)
+                {error, _} = Error ->
+                    ?to_od_error(Error)
             end;
         Error ->
             Error

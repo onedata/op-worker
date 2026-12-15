@@ -30,11 +30,11 @@
 -spec from_protobuf(tuple()) -> tuple(); (undefined) -> undefined.
 from_protobuf(#'Status'{
     code = Code,
-    description = Desc
+    description = Description
 }) ->
     #status{
         code = Code,
-        description = Desc
+        error = status_error_from_description(Code, Description)
     };
 from_protobuf(#'FileBlock'{
     offset = Offset,
@@ -44,24 +44,6 @@ from_protobuf(#'FileBlock'{
         offset = Offset,
         size = Size
     };
-from_protobuf(#'FileRenamedEntry'{
-    old_uuid = OldGuid,
-    new_uuid = NewGuid,
-    new_parent_uuid = NewParentGuid,
-    new_name = NewName
-}) ->
-    #file_renamed_entry{
-        old_guid = OldGuid,
-        new_guid = NewGuid,
-        new_parent_guid = NewParentGuid,
-        new_name = NewName
-    };
-from_protobuf(#'IpAndPort'{
-    ip = IpString,
-    port = Port
-}) ->
-    {ok, IP} = inet:parse_ipv4strict_address(binary_to_list(IpString)),
-    #ip_and_port{ip = IP, port = Port};
 from_protobuf(#'Parameter'{
     key = Key,
     value = Value
@@ -75,11 +57,11 @@ from_protobuf(undefined) -> undefined.
 -spec to_protobuf(tuple()) -> tuple(); (undefined) -> undefined.
 to_protobuf(#status{
     code = Code,
-    description = Desc
+    error = Error
 }) ->
     {status, #'Status'{
         code = Code,
-        description = Desc
+        description = status_error_to_description(Code, Error)
     }};
 to_protobuf(#file_block{
     offset = Off,
@@ -96,17 +78,45 @@ to_protobuf(#file_renamed_entry{} = Record) ->
         new_parent_uuid = Record#'file_renamed_entry'.new_parent_guid,
         new_name = Record#'file_renamed_entry'.new_name
     };
-to_protobuf(#ip_and_port{
-    ip = IP,
-    port = Port
-}) ->
-    #'IpAndPort'{
-        ip = list_to_binary(inet:ntoa(IP)),
-        port = Port
-    };
 to_protobuf(#dir{guid = UUID}) ->
     {dir, #'Dir'{uuid = UUID}};
 
 
 %% OTHER
 to_protobuf(undefined) -> undefined.
+
+%%%===================================================================
+%%% Internal functions
+%%%===================================================================
+
+%%--------------------------------------------------------------------
+%% @private
+%% @doc
+%% A status with a code other than ok always carries an error as JSON:
+%% the one it holds or, when it holds none, the POSIX error of its code.
+%% @end
+%%--------------------------------------------------------------------
+-spec status_error_to_description(od_error:errno(), undefined | errors:error()) ->
+    undefined | binary().
+status_error_to_description(?OK, _) ->
+    undefined;
+status_error_to_description(Code, undefined) ->
+    status_error_to_description(Code, ?ERR_POSIX(?err_ctx(), Code));
+status_error_to_description(_Code, Error) ->
+    json_utils:encode(errors:to_json(Error)).
+
+
+%% @private
+-spec status_error_from_description(od_error:errno(), undefined | binary()) ->
+    undefined | errors:error().
+status_error_from_description(?OK, _) ->
+    undefined;
+status_error_from_description(_Code, undefined) ->
+    undefined;
+status_error_from_description(_Code, Description) ->
+    try
+        errors:from_json(json_utils:decode(Description))
+    catch _:_ ->
+        % a peer that doesn't keep to the contract sent something else than JSON
+        undefined
+    end.

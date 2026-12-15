@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Tomasz Lichon
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -21,13 +21,6 @@
 
 -record(pong, {
     data :: binary()
-}).
-
--record(get_protocol_version, {}).
-
--record(protocol_version, {
-    major = 3 :: non_neg_integer(),
-    minor = 0 :: non_neg_integer()
 }).
 
 -record(get_configuration, {}).

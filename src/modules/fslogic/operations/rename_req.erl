@@ -61,8 +61,11 @@ rename(UserCtx, SourceFileCtx, TargetParentFileCtx, TargetName) ->
             end,
 
             TargetParentFileCtx3 = file_ctx:assert_not_readonly_storage(TargetParentFileCtx2),
-            rename_within_space(
-                UserCtx, SourceFileCtx2, TargetParentFileCtx3, TargetName)
+            % Concurrent renames must look up the destination after the previous overwrite finishes.
+            TargetParentUuid = file_ctx:get_logical_uuid_const(TargetParentFileCtx3),
+            critical_section:run({?MODULE, TargetParentUuid, TargetName}, fun() ->
+                rename_within_space(UserCtx, SourceFileCtx2, TargetParentFileCtx3, TargetName)
+            end)
     end.
 
 %%%===================================================================

@@ -1,7 +1,7 @@
 %%%-------------------------------------------------------------------
 %%% @author Lukasz Opiola
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2019 ACK CYFRONET AGH
+%%% @copyright (C) 2019 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -88,7 +88,7 @@ translate_resource(#gri{aspect = acl, scope = private}, Acl) ->
             <<"list">> => acl:to_json(Acl, gui)
         }
     catch throw:{error, Errno} ->
-        throw(?ERR_POSIX(?err_ctx(), Errno))
+        throw(?to_od_error({error, Errno}))
     end;
 
 translate_resource(#gri{aspect = hardlinks, scope = private}, References) ->

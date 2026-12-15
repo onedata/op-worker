@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2020 ACK CYFRONET AGH
+%%% @copyright (C) 2020 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -24,6 +24,11 @@
     provide_single_file_download_headers/3,
     download_tarball/6
 ]).
+
+% Set in the request process once the response headers are sent. The exception
+% that ends a download loses the request that `stream_reply` returned, and
+% after the headers the only way to end it is to abort the stream.
+-define(STREAM_STARTED_KEY, file_content_download_stream_started).
 
 -type on_started_callback() :: fun(() -> ok).
 -type on_finished_callback() :: fun((ok | {error, errors:error()}) -> ok).
@@ -106,7 +111,7 @@ provide_single_file_download_headers(SessionId, #file_attr{
         {ok, LinkPath} ->
             reply_with_download_headers(FileName, byte_size(LinkPath), Req0);
         {error, Errno} ->
-            http_req:send_error(?ERR_POSIX(?err_ctx(), Errno), Req0)
+            http_req:send_error(?to_od_error({error, Errno}), Req0)
     end.
 
 
@@ -159,12 +164,12 @@ download_single_regular_file(SessionId, #file_attr{
         Ranges ->
             case lfm:monitored_open(SessionId, ?FILE_REF(FileGuid), read) of
                 {ok, FileHandle} ->
-                    try
+                    Outcome = try
                         Req1 = http_download_utils:set_file_download_headers(Req0, FileName),
                         {Boundary, Req2} = stream_file_internal(Ranges, FileHandle, FileSize, OnStartedCallback, Req1),
                         ?catch_exceptions(OnFinishedCallback(ok)),
                         file_content_streamer:close_stream(Boundary, Req2),
-                        Req2
+                        {ok, Req2}
                     catch Class:Reason:Stacktrace ->
                         {ok, UserId} = session:get_user_id(SessionId),
                         Error = ?examine_exception(
@@ -173,12 +178,24 @@ download_single_regular_file(SessionId, #file_attr{
                             Class, Reason, Stacktrace
                         ),
                         ?catch_exceptions(OnFinishedCallback(Error)),
-                        http_req:send_error(Error, Req0)
+                        {error, Error, UserId}
                     after
                         lfm:monitored_release(FileHandle)
+                    end,
+                    case {Outcome, erase(?STREAM_STARTED_KEY)} of
+                        {{ok, StreamedReq}, _} ->
+                            StreamedReq;
+                        {{error, DownloadError, _}, undefined} ->
+                            http_req:send_error(DownloadError, Req0);
+                        {{error, DownloadError, DownloadingUserId}, true} ->
+                            ?warning(?autoformat_with_msg(
+                                "File download aborted after its response started",
+                                [FileGuid, DownloadingUserId, DownloadError]
+                            )),
+                            http_download_utils:abort_stream(Req0, DownloadError)
                     end;
                 {error, Errno} ->
-                    Error = ?ERR_POSIX(?err_ctx(), Errno),
+                    Error = ?to_od_error({error, Errno}),
                     ?catch_exceptions(OnFinishedCallback(Error)),
                     http_req:send_error(Error, Req0)
             end
@@ -211,7 +228,7 @@ download_single_symlink(SessionId, #file_attr{guid = Guid}, FileName, OnStartedC
             file_content_streamer:close_stream(undefined, Req2),
             Req2;
         {error, Errno} ->
-            Error = ?ERR_POSIX(?err_ctx(), Errno),
+            Error = ?to_od_error({error, Errno}),
             ?catch_exceptions(OnFinishedCallback(Error)),
             http_req:send_error(Error, Req0)
     end.
@@ -408,5 +425,7 @@ ensure_stream_initiated(Req, _OnStartedCallback) ->
 
 %% @private
 -spec init_stream(initial_stream_state()) -> cowboy_req:req().
-init_stream(#initial_stream_state{status = Status, headers = Headers, req = Req}) ->
-    file_content_streamer:init_stream(Status, Headers, Req).
+init_stream(#initial_stream_state{status = Status, headers = Headers, req = Req0}) ->
+    Req1 = file_content_streamer:init_stream(Status, Headers, Req0),
+    put(?STREAM_STARTED_KEY, true),
+    Req1.

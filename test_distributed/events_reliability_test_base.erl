@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2018 ACK CYFRONET AGH
+%%% @copyright (C) 2018-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -50,7 +50,7 @@
 -define(TEST_DATA, <<"TEST_DATA">>).
 -define(TEST_DATA_SIZE, size(?TEST_DATA)).
 
--define(PROVIDER_ID(__Node), rpc:call(__Node, oneprovider, get_id, [])).
+-define(FLUSH_TIMEOUT, timer:seconds(10)).
 
 -define(SMALL_NUM_OF_ATTEMPTS, 5).
 -define(MEDIUM_NUM_OF_ATTEMPTS, 20).
@@ -267,7 +267,7 @@ events_flush_test_base(Config, ConnectionWorker, AssertionWorker, MockError, Flu
     mock_aggregate_written_events(AssertionWorker),
     mock_handle_file_written_events(AssertionWorker, MockError),
 
-    {ok, {Sock, _}} = fuse_test_utils:connect_via_token(
+    {ok, {Sock, FuseSessionId}} = fuse_test_utils:connect_via_token(
         ConnectionWorker, [{active, true}], crypto:strong_rand_bytes(10), AccessToken
     ),
 
@@ -286,7 +286,7 @@ events_flush_test_base(Config, ConnectionWorker, AssertionWorker, MockError, Flu
     assert_handle_file_written_events_not_called(AssertionWorker),
 
     % Assert that after forcing flush handler is called before aggregation time expires
-    fuse_test_utils:flush_events(Sock, ?PROVIDER_ID(AssertionWorker), SubscriptionId, FlushCode),
+    flush_events(ConnectionWorker, FuseSessionId, SubscriptionId, FlushCode),
     assert_handle_file_written_events_called(AssertionWorker, [#file_written_event{
         counter = 2,
         file_guid = FileGuid,
@@ -334,6 +334,16 @@ end_per_testcase(_Case, Config) ->
 %%%===================================================================
 %%% Internal functions
 %%%===================================================================
+
+flush_events(Worker, SessionId, SubscriptionId, ExpCode) ->
+    RecvRef = rpc:call(Worker, event, flush, [
+        undefined, integer_to_binary(SubscriptionId), self(), SessionId
+    ]),
+    ExpResult = case ExpCode of
+        ok -> ok;
+        _ -> {error, ExpCode}
+    end,
+    ?assertReceivedEqual({RecvRef, ExpResult}, ?FLUSH_TIMEOUT).
 
 get_nodes(Config) ->
     case ?config(op_worker_nodes, Config) of

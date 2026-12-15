@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2015 ACK CYFRONET AGH
+%%% @copyright (C) 2015-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -400,8 +400,7 @@ emit(Worker, SessId, Evt) ->
 -spec flush(Worker :: node(), SubId :: subscription:id(), Notify :: pid(),
     SessId :: session:id()) -> ok.
 flush(Worker, SubId, Notify, SessId) ->
-    ProvId = rpc:call(Worker, oneprovider, get_id, []),
-    rpc:call(Worker, event, flush, [ProvId, undefined, SubId, Notify, SessId]).
+    rpc:call(Worker, event, flush, [undefined, SubId, Notify, SessId]).
 
 %%--------------------------------------------------------------------
 %% @private

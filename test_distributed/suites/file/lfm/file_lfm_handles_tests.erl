@@ -319,9 +319,9 @@ list_process_handles_test() ->
         {ok, FileGuid} = ?assertMatch({ok, _}, lfm_proxy:create(
             Node, SessId, RootDirGuid, generator:gen_name(), ?DEFAULT_FILE_MODE)),
         open_in_new_process(Node, SessId, FileGuid, monitored_open),
-        {ok, #file_location{file_id = FileId}} = ?assertMatch({ok, _},
+        {ok, #file_location{storage_file_id = StorageFileId}} = ?assertMatch({ok, _},
             lfm_proxy:get_file_location(Node, SessId, ?FILE_REF(FileGuid))),
-        FileId
+        StorageFileId
     end, lists:seq(1, FilesNum))),
 
     ListAll = fun ListAll(StartFromId) ->

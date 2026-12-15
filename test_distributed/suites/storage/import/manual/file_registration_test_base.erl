@@ -466,7 +466,7 @@ registration_should_fail_if_file_is_missing(
     FilePath = filepath_utils:join([SpacePath, FileName]),
     StorageFileId = filename:join(["/", FileName]),
 
-    ?assertMatch({ok, ?HTTP_400_BAD_REQUEST, _, _}, register_file(RegNode, User, #{
+    ?assertMatch({ok, ?HTTP_404_NOT_FOUND, _, _}, register_file(RegNode, User, #{
         <<"spaceId">> => SpaceId,
         <<"destinationPath">> => FileName,
         <<"storageFileId">> => StorageFileId,
@@ -858,7 +858,7 @@ registration_should_fail_if_file_is_missing_and_existence_verification_is_enable
     % existence verification is independent of attribute detection and defaults to
     % true, so even with autoDetectAttributes disabled (caller-provided attributes)
     % registering a file that is missing on the storage fails with ENOENT
-    ?assertMatch({ok, ?HTTP_400_BAD_REQUEST, _, _}, register_file(RegNode, User, #{
+    ?assertMatch({ok, ?HTTP_404_NOT_FOUND, _, _}, register_file(RegNode, User, #{
         <<"spaceId">> => SpaceId,
         <<"destinationPath">> => FileName,
         <<"storageFileId">> => StorageFileId,

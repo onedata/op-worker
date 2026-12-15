@@ -1,6 +1,6 @@
 %%%-------------------------------------------------------------------
 %%% @author Krzysztof Trzepla
-%%% @copyright (C) 2017 ACK CYFRONET AGH
+%%% @copyright (C) 2017-2026 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -73,11 +73,11 @@ handle(#get_remote_document{
                 status = #status{code = ?ENOENT}
             };
         {error, Reason} ->
+            ?error(?autoformat_with_msg(
+                "Cannot get a document for a peer provider", [Model, Key, Reason]
+            )),
             #remote_document{
-                status = #status{
-                    code = ?EAGAIN,
-                    description = erlang:term_to_binary(Reason)
-                }
+                status = #status{code = ?EAGAIN}
             }
     end.
 
@@ -188,13 +188,13 @@ wait_on_provider_future({{ok, MsgId}, _} = Future) ->
         #server_message{
             message_id = MsgId,
             message_body = #remote_document{
-                status = #status{
-                    code = ?EAGAIN,
-                    description = Description
-                }
+                status = #status{code = ?EAGAIN}
             }
         } ->
-            {error, binary_to_term(Description)};
+            % The peer logs its reason. The one returned here must mean nothing to
+            % the callers: datastore_router retries on nodedown, and an errno
+            % would reach a client as the error of its own request.
+            {error, remote_provider_error};
         #server_message{
             message_id = MsgId,
             message_body = #processing_status{code = 'IN_PROGRESS'}

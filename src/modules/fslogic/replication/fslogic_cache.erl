@@ -385,9 +385,11 @@ delete_doc(Key, StatsUpdateReason) ->
             uuid = FileUuid,
             space_id = SpaceId,
             storage_id = StorageId,
-            size = LocationSize
+            size = LocationSize,
+            main_hardlink_uuid = MainHardlinkUuid
         }}} ->
-            dir_size_stats:report_virtual_size_changed(file_id:pack_guid(FileUuid, SpaceId), -LocationSize, StatsUpdateReason),
+            dir_size_stats:report_virtual_size_changed(
+                file_id:pack_guid(MainHardlinkUuid, SpaceId), -LocationSize, StatsUpdateReason),
             StorageSize = get_local_size(Key),
             cache_size_change(Key, SpaceId, StorageId, -StorageSize),
             apply_size_change(Key, FileUuid),

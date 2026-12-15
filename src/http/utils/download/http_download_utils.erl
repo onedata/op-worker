@@ -1,6 +1,6 @@
 %%%--------------------------------------------------------------------
 %%% @author Bartosz Walkowicz
-%%% @copyright (C) 2023 ACK CYFRONET AGH
+%%% @copyright (C) 2023 Onedata (onedata.org)
 %%% This software is released under the MIT license
 %%% cited in 'LICENSE.txt'.
 %%% @end
@@ -24,6 +24,7 @@
     set_file_download_headers/2,
 
     send_data_chunk/4,
+    abort_stream/2,
     ascii_filename_fallback/1
 ]).
 
@@ -92,6 +93,29 @@ send_data_chunk(Data, #{pid := ConnPid} = Req, MaxSentBlocksCount, RetryDelay) -
                 min(2 * RetryDelay, ?MAX_HTTP_SEND_RETRY_DELAY)
             )
     end.
+
+
+%%--------------------------------------------------------------------
+%% @doc
+%% Ends a download whose response headers are already sent, so that the client
+%% sees it fail. A second response is no option: cowboy crashes the whole
+%% connection on it. The request process ends by an exit signal to itself,
+%% which no catch-all of the handlers above can intercept. Over HTTP/2 cowboy
+%% then resets this stream only. Over HTTP/1.1 it would end a chunked body
+%% as if complete, so the connection is killed first.
+%% @end
+%%--------------------------------------------------------------------
+-spec abort_stream(cowboy_req:req(), Reason :: term()) -> no_return().
+abort_stream(#{pid := ConnPid} = Req, Reason) ->
+    case cowboy_req:version(Req) of
+        'HTTP/2' -> ok;
+        _ -> exit(ConnPid, kill)
+    end,
+    exit(self(), {shutdown, {download_aborted, Reason}}),
+    % The signal to self arrives asynchronously. This receive awaits no message:
+    % it keeps the caller's code from running until the signal ends the process.
+    % A request process doesn't trap exits, so the signal always ends it.
+    receive after infinity -> ok end.
 
 
 %%--------------------------------------------------------------------
